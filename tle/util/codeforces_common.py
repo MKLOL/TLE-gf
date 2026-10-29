@@ -280,7 +280,7 @@ async def resolve_handles(ctx, converter, handles, *, mincnt=1, maxcnt=5, defaul
                 cf_handle = user_db.get_handle(resolved_member.id, ctx.guild.id)
                 if cf_handle is not None:
                     handle = cf_handle
-        if handle in HandleIsVjudgeError.HANDLES:
+        if handle.lower() in HandleIsVjudgeError.HANDLES:
             raise HandleIsVjudgeError(handle)
         resolved_handles.append(handle)
     return _dedupe_handles(resolved_handles, mincnt, maxcnt)
@@ -301,6 +301,8 @@ def _dedupe_handles(handles, mincnt, maxcnt):
     for handle in handles:
         handle = canonical.get(handle.lower(), handle)
         key = handle.lower()
+        if key in HandleIsVjudgeError.HANDLES:
+            raise HandleIsVjudgeError(handle)
         if key in seen:
             continue
         seen.add(key)
