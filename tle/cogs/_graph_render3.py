@@ -21,8 +21,12 @@ from tle.util import codeforces_common as cf_common
 from tle.util import discord_common
 from tle.util import graph_common as gc
 from tle.util import paginator
+from tle.util.plot_safety import plot_request
 
 from tle.cogs._graph_helpers import GraphCogError
+from tle.cogs._graph_input_limits import (
+    MAX_COUNTRY_POINTS, MAX_SWARM_POINTS, fetch_plot_submissions, plot_integer,
+)
 from tle.cogs._graph_perftable import (
     _build_cfvc_rows,
     _build_rated_rows,
@@ -32,6 +36,7 @@ from tle.cogs._graph_perftable import (
 )
 
 
+@plot_request
 async def country(cog, ctx, *countries):
     """Plots distribution of server members by countries. When no countries are specified, plots
      a bar graph of all members by country. When one or more countries are specified, plots a
@@ -46,6 +51,8 @@ async def country(cog, ctx, *countries):
     counter = collections.Counter(user.country for _, user in users if user.country)
 
     if not countries:
+        if not counter:
+            raise GraphCogError('No members with countries are present.')
         # list because seaborn complains for tuple.
         countries, counts = map(list, zip(*counter.most_common()))
         plt.clf()
@@ -70,29 +77,34 @@ async def country(cog, ctx, *countries):
         plt.close(fig)
         embed = discord_common.cf_color_embed(title='Distribution of server members by country')
     else:
-        countries = [country.title() for country in countries]
+        countries = list(dict.fromkeys(country.title() for country in countries))
         data = [[user.country, user.rating]
                 for _, user in users if user.rating and user.country and user.country in countries]
         if not data:
             raise GraphCogError('No rated members from the specified countries are present.')
+        if len(data) > MAX_COUNTRY_POINTS:
+            raise GraphCogError(
+                'Too many members to plot safely '
+                f'(limit {MAX_COUNTRY_POINTS:,}). Please request fewer countries.')
 
         color_map = {rating: f'#{cf.rating2rank(rating).color_embed:06x}' for _, rating in data}
         df = pd.DataFrame(data, columns=['Country', 'Rating'])
         column_order = sorted((country for country in countries if counter[country]),
                               key=counter.get, reverse=True)
+        plot = sns.swarmplot if len(data) <= MAX_SWARM_POINTS else sns.stripplot
+        options = {} if len(data) <= MAX_SWARM_POINTS else {'jitter': True}
         plt.clf()
         if len(column_order) <= 5:
-            sns.swarmplot(x='Country', y='Rating', hue='Rating', data=df, order=column_order,
-                          palette=color_map)
+            plot(x='Country', y='Rating', hue='Rating', data=df, order=column_order,
+                 palette=color_map, legend=False, **options)
         else:
             # Add ticks and rotate tick labels to avoid overlap.
             with sns.axes_style(rc={'xtick.bottom': True}):
-                sns.swarmplot(x='Country', y='Rating', hue='Rating', data=df,
-                              order=column_order, palette=color_map)
+                plot(x='Country', y='Rating', hue='Rating', data=df,
+                     order=column_order, palette=color_map, legend=False, **options)
             plt.xticks(rotation=30, horizontalalignment='right')
             ax = plt.gca()
             ax.tick_params(axis='x', color=ax.spines['bottom'].get_edgecolor())
-        plt.legend().remove()
         plt.xlabel('Country')
         plt.ylabel('Rating')
         discord_file = gc.get_current_figure_as_file()
@@ -104,6 +116,7 @@ async def country(cog, ctx, *countries):
     await ctx.send(embed=embed, file=discord_file)
 
 
+@plot_request
 async def visualrank(cog, ctx, contest_id: int, *args: str):
     """Plot rating changes by rank. Add handles to specify a handle in the plot.
     if arguments contains `+server`, it will include just server members and not all codeforces users.
@@ -193,6 +206,7 @@ async def visualrank(cog, ctx, contest_id: int, *args: str):
     await ctx.send(embed=embed, file=discord_file)
 
 
+@plot_request
 async def speed(cog, ctx, *args):
     """Plot time spent on problems of particular rating during contest."""
     (add_scatter, use_median), args = cf_common.filter_flags(args, ['+scatter', '+median'])
@@ -204,13 +218,13 @@ async def speed(cog, ctx, *args):
     handles, point_size = [], 3
     for arg in args:
         if arg[0:2] == 's=':
-            point_size = int(arg[2:])
+            point_size = plot_integer(arg[2:], 's', 1, 100)
         else:
             handles.append(arg)
 
     handles = handles or ['!' + str(ctx.author.id)]
     handles = await cf_common.resolve_handles(ctx, cog.converter, handles)
-    resp = [await cf.user.status(handle=handle) for handle in handles]
+    resp = await fetch_plot_submissions(handles, status=cf.user.status)
     all_solved_subs = [filt.filter_subs(submissions) for submissions in resp]
 
     plt.clf()
@@ -285,6 +299,7 @@ async def speed(cog, ctx, *args):
     await ctx.send(embed=embed, file=discord_file)
 
 
+@plot_request
 async def perftable(cog, ctx, *args: str):
     """Show a table of contest performances."""
     (data, vc, cfvc), args = cf_common.filter_flags(args, ['+data', '+vc', '+cfvc'])

@@ -4,8 +4,12 @@ from tle.util import codeforces_common as cf_common
 from tle.util import codeforces_api as cf
 from tle.util import discord_common
 from tle.util import table
+from tle.util.db.cache_db_conn import CacheQueryError
+from tle.util.plot_safety import PlotSafetyError, plot_request
 
-from tle.cogs._contests_helpers import _render_problemratings_image
+from tle.cogs._contests_helpers import ContestCogError, _render_problemratings_image
+from tle.cogs._problem_rating_estimate import (
+    estimate_problem_ratings, validate_estimate_work)
 
 
 class ProblemRatingsMixin:
@@ -13,6 +17,7 @@ class ProblemRatingsMixin:
     estimation computation."""
 
     @commands.command(brief='Estimation of contest problem ratings', aliases=['probrat'], usage='contest_id')
+    @plot_request
     async def problemratings(self, ctx, contest_id: int):
         """Estimation of contest problem ratings
         """
@@ -34,6 +39,7 @@ class ProblemRatingsMixin:
 
     @commands.command(brief='Estimation of contest problem ratings (image)',
                       aliases=['probratimg'], usage='contest_id')
+    @plot_request
     async def problemratingsimg(self, ctx, contest_id: int):
         """Same as ;probrat but renders as an image (no codeblock alignment issues).
         """
@@ -47,7 +53,11 @@ class ProblemRatingsMixin:
         await ctx.send('This will take a while')
         contests = await cf.contest.list()
         reqcontest = [contest for contest in contests if contest.id == contest_id]
+        if not reqcontest:
+            raise ContestCogError(f'Contest `{contest_id}` was not found.')
         combined = [contest for contest in contests if reqcontest[0].startTimeSeconds == contest.startTimeSeconds]
+        if len(combined) > 8:
+            raise PlotSafetyError('Too many simultaneous contests to estimate safely.')
 
         # get ranklist of all contests in separate lists
         # get rating_changes of all contests in separate lists
@@ -57,6 +67,7 @@ class ProblemRatingsMixin:
 
         problems = []
         ranklists = []
+        changes_by_contest = []
         rating_cache = dict()
         for contest in combined:
             _, problem, ranklist = await cf.contest.standings(contest_id=contest.id)
@@ -73,12 +84,25 @@ class ProblemRatingsMixin:
                 rating_change = await cf.contest.ratingChanges(contest_id=contest.id)
             except cf.RatingChangesUnavailableError as e:
                 rating_change = []
-            from_cache = False
-            if len(rating_change) == 0:
-                # get rating of contestants from cache
-                # we want to have the rating before the contest we query for
-                from_cache = True
-                cached_ratings = await cf_common.cache2.rating_changes_cache.get_all_ratings_before_timestamp(reqcontest[0].startTimeSeconds)
+            changes_by_contest.append(rating_change)
+
+        validate_estimate_work(problemNames, ranklists)
+        # Historical fallback needs only these contestants, not every rated
+        # account in the global cache. Resolve the union once per invocation.
+        fallback_handles = {
+            row.party.members[0].handle
+            for ranklist, changes in zip(ranklists, changes_by_contest)
+            if not changes for row in ranklist}
+        from_cache = any(not changes for changes in changes_by_contest)
+        cached_ratings = {}
+        if fallback_handles:
+            try:
+                cached_ratings = await cf_common.cache2.rating_changes_cache.get_all_ratings_before_timestamp(
+                    reqcontest[0].startTimeSeconds, handles=fallback_handles)
+            except CacheQueryError as error:
+                raise ContestCogError(str(error)) from error
+        for ranklist, rating_change in zip(ranklists, changes_by_contest):
+            if not rating_change:
                 for row in ranklist:
                     member = row.party.members[0].handle
                     # members not in cache are considered new (Unrated)
@@ -90,45 +114,8 @@ class ProblemRatingsMixin:
                 for change in rating_change:
                     rating_cache[change.handle] = change.oldRating
 
-        def calculateDifficulty(ratings, solved):
-            ans = -1000
-
-            def calcProb(dif):
-                prob = 1
-                d = 0
-                for (r, s) in zip(ratings, solved):
-                    p = 1/(1+10**((dif-r)/400))
-                    d += p
-                    if s:
-                        d -= 1
-                    prob *= p if s else (1-p)
-                return d > 0 and prob < 0.95
-            jump = 4096
-            while jump >= 1:
-                if calcProb(ans+jump):
-                    ans += jump
-                jump /= 2
-            ans = round(ans+1)
-            return ans
-
-        predicted = []
-        for name in problemNames:
-            ratings = []
-            solves = []
-
-            for i in range(len(problems)):
-                #get index of name in problem list of each contest
-                idx = -1
-                for j in range(len(problems[i])):
-                    if problems[i][j].name == name:
-                        idx = j
-                if idx == -1: continue
-                for row in ranklists[i]:
-                    member = row.party.members[0].handle
-                    if member in rating_cache:
-                        solves.append(min(row.problemResults[idx].points, 1))
-                        ratings.append(rating_cache[member])
-            predicted.append(calculateDifficulty(ratings, solves))
+        predicted = await estimate_problem_ratings(
+            problemNames, problems, ranklists, rating_cache)
 
         url = f'{cf.CONTEST_BASE_URL}{contest_id}'
         title = reqcontest[0].name

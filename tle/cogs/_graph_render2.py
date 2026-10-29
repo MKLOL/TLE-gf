@@ -10,7 +10,6 @@ import bisect
 import time
 
 import discord
-import numpy as np
 from matplotlib import pyplot as plt
 from matplotlib import patches as patches
 from matplotlib import lines as mlines
@@ -19,25 +18,32 @@ from tle.util import codeforces_api as cf
 from tle.util import codeforces_common as cf_common
 from tle.util import discord_common
 from tle.util import graph_common as gc
+from tle.util.plot_safety import MAX_HISTOGRAM_BINS, histogram_edges, plot_request
+from tle.util.db.cache_db_conn import CacheQueryError
 
-from tle.cogs._graph_helpers import GraphCogError, _rating_at_percentile
+from tle.cogs._graph_helpers import (
+    GraphCogError, _rating_at_percentile, _compressed_percentile_curve,
+)
 from tle.cogs._codeforces_helpers import _gitgudDecodeExactScoreDelta
 
 # A user is considered active if the duration since his last contest is not more than this
 CONTEST_ACTIVE_TIME_CUTOFF = 90 * 24 * 60 * 60  # 90 days
-_HOWGUD_MAX_BINS = 100
+_HOWGUD_MAX_BINS = MAX_HISTOGRAM_BINS
 
 
 async def _rating_hist(ctx, ratings, mode, binsize, title):
     if mode not in ('log', 'normal'):
         raise GraphCogError('Mode should be either `log` or `normal`')
 
-    ratings = [r for r in ratings if r >= 0]
-    assert ratings, 'Cannot histogram plot empty list of ratings'
+    ratings = [r for r in ratings if r is not None and r >= 0]
+    if not ratings:
+        raise GraphCogError('There are no rated users to plot.')
 
     assert 100%binsize == 0 # because bins is semi-hardcoded
 
     bins = 1 + max(ratings) // binsize
+    if bins > MAX_HISTOGRAM_BINS:
+        raise GraphCogError('Rating range is too large to plot safely.')
 
     colors = []
     low, high = 0, binsize * bins
@@ -87,6 +93,7 @@ async def _rating_hist(ctx, ratings, mode, binsize, title):
     await ctx.send(embed=embed, file=discord_file)
 
 
+@plot_request
 async def distrib(cog, ctx):
     """Plots rating distribution of users in this server"""
     def in_purgatory(userid):
@@ -103,6 +110,7 @@ async def distrib(cog, ctx):
                        title='Rating distribution of server members')
 
 
+@plot_request
 async def cfdistrib(cog, ctx, mode: str = 'log', activity='active', contest_cutoff: int = 5):
     """Plots rating distribution of either active or all users on Codeforces, in either normal or log scale.
     Default mode is log, default activity is active (competed in last 90 days)
@@ -112,7 +120,11 @@ async def cfdistrib(cog, ctx, mode: str = 'log', activity='active', contest_cuto
         raise GraphCogError('Activity should be either `active` or `all`')
 
     time_cutoff = int(time.time()) - CONTEST_ACTIVE_TIME_CUTOFF if activity == 'active' else 0
-    handles = cf_common.cache2.rating_changes_cache.get_users_with_more_than_n_contests(time_cutoff, contest_cutoff)
+    try:
+        handles = await cf_common.cache2.rating_changes_cache.fetch_users_with_more_than_n_contests(
+            time_cutoff, contest_cutoff)
+    except CacheQueryError as error:
+        raise GraphCogError(str(error)) from error
     if not handles:
         raise GraphCogError('No Codeforces users meet the specified criteria')
 
@@ -125,6 +137,7 @@ async def cfdistrib(cog, ctx, mode: str = 'log', activity='active', contest_cuto
                        title=title)
 
 
+@plot_request
 async def centile(cog, ctx, *args: str):
     """Show percentile distribution of codeforces and mark given handles in the plot. If +zoom and handles are given, it zooms to the neighborhood of the handles."""
     (zoom, nomarker, exact), args = cf_common.filter_flags(args, ['+zoom', '+nomarker', '+exact'])
@@ -133,9 +146,11 @@ async def centile(cog, ctx, *args: str):
     colors = [rank.color_graph for rank in cf.RATED_RANKS]
 
     ratings = cf_common.cache2.rating_changes_cache.get_all_ratings()
-    ratings = np.array(sorted(ratings))
+    ratings = sorted(ratings)
     n = len(ratings)
-    perc = 100*np.arange(n)/n
+    if not n:
+        raise GraphCogError('Rating cache is empty; there is nothing to plot.')
+    plot_ratings, perc = _compressed_percentile_curve(ratings)
 
     users_to_mark = {}
     if not nomarker:
@@ -157,7 +172,7 @@ async def centile(cog, ctx, *args: str):
     # Plot
     plt.clf()
     fig,ax = plt.subplots(1)
-    ax.plot(ratings, perc, color='#00000099')
+    ax.plot(plot_ratings, perc, color='#00000099')
 
     plt.xlabel('Rating')
     plt.ylabel('Percentile')
@@ -239,6 +254,7 @@ async def centile(cog, ctx, *args: str):
     await ctx.send(embed=embed, file=discord_file)
 
 
+@plot_request
 async def howgud(cog, ctx, *members: discord.Member):
     members = members or (ctx.author,)
     if len(members) > 5:
@@ -270,7 +286,7 @@ async def howgud(cog, ctx, *members: discord.Member):
     # including for unexpected historical values outside the reserved range.
     if (max_delta - min_delta) // 100 + 1 > _HOWGUD_MAX_BINS:
         raise GraphCogError('Problem delta range is too large to plot safely.')
-    hist_bins = list(range(min_delta - 50, max_delta + 50 + 1, 100))
+    hist_bins = histogram_edges(min_delta - 50, max_delta + 50 + 1, 100)
 
     plt.clf()
     plt.margins(x=0)

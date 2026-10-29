@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import threading
 import time
 
 from tle.util import codeforces_common as cf_common
@@ -7,6 +8,7 @@ from tle.util import codeforces_api as cf
 from tle.util import events
 from tle.util import tasks
 from tle.util import paginator
+from tle.util.db.cache_db_conn import CacheQueryError
 from tle.util.cache_system2._common import (
     _CONTESTS_PER_BATCH_IN_CACHE_UPDATES, _is_blacklisted, late_rating_changes)
 
@@ -28,6 +30,7 @@ class RatingChangesCache:
         self.logger = logging.getLogger(self.__class__.__name__)
         self._to_verify = {}  # contest id -> (contest, ticks remaining)
         self._seen_recent_contests = set()
+        self._query_future = None
 
     async def run(self):
         await self._refresh_handle_cache()
@@ -208,6 +211,35 @@ class RatingChangesCache:
     def get_users_with_more_than_n_contests(self, time_cutoff, n):
         return self.cache_master.conn.get_users_with_more_than_n_contests(time_cutoff, n)
 
+    async def _read_rating_data(self, operation, *args):
+        # Reject overlapping requests instead of accumulating executor jobs.
+        # Shielding keeps the admission slot occupied until a cancelled
+        # caller's SQLite worker has actually observed its cancellation signal.
+        if self._query_future is not None:
+            raise CacheQueryError('A rating query is already running; try again shortly.')
+        cancelled = threading.Event()
+        loop = asyncio.get_running_loop()
+        future = loop.run_in_executor(
+            None, lambda: self.cache_master.conn.read_rating_data(
+                operation, *args, cancel_event=cancelled))
+        self._query_future = future
+
+        def finished(done):
+            if self._query_future is done:
+                self._query_future = None
+            if not done.cancelled():
+                done.exception()  # Consume failures when the caller was cancelled.
+
+        future.add_done_callback(finished)
+        try:
+            return await asyncio.shield(future)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    async def fetch_users_with_more_than_n_contests(self, time_cutoff, n):
+        return await self._read_rating_data('handles', time_cutoff, n)
+
     def get_rating_changes_for_contest(self, contest_id):
         return self.cache_master.conn.get_rating_changes_for_contest(contest_id)
 
@@ -221,8 +253,8 @@ class RatingChangesCache:
         return self.handle_rating_cache.get(handle,
                                             cf.DEFAULT_RATING if default_if_absent else None)
 
-    async def get_all_ratings_before_timestamp(self, timestamp):
-        res = self.cache_master.conn.get_all_ratings_before_timestamp(timestamp)
+    async def get_all_ratings_before_timestamp(self, timestamp, handles=None):
+        res = await self._read_rating_data('historical', timestamp, handles)
         return {ratingchange.handle: ratingchange for ratingchange in res}
 
     def get_all_ratings(self):

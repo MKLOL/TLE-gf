@@ -11,6 +11,7 @@ API must patch ``tle.cogs._graph_perftable.cf`` / ``.cf_common``.
 from tle.util import codeforces_api as cf
 from tle.util import codeforces_common as cf_common
 from tle.util import table
+from tle.cogs._graph_input_limits import fetch_plot_submissions
 
 
 _CONTEST_NAME_MAX = 30
@@ -105,7 +106,7 @@ async def _build_cfvc_rows(handle, dlo=0, dhi=10**10):
 
     Returns (rows, missing_count).
     """
-    submissions = await cf.user.status(handle=handle)
+    submissions, = await fetch_plot_submissions((handle,), status=cf.user.status)
     virtual_cids = set()
     for sub in submissions:
         if sub.author.participantType == 'VIRTUAL':

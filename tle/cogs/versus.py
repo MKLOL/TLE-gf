@@ -4,6 +4,7 @@ import datetime
 
 from discord.ext import commands
 from matplotlib import pyplot as plt
+from tle.util.plot_safety import plot_request
 import numpy as np
 
 from tle.util import codeforces_api as cf
@@ -324,6 +325,7 @@ class Versus(commands.Cog):
     @commands.command(brief='Plot placement distribution between users',
                       aliases=['plotvs'],
                       usage='[+all] handle1 handle2 [handle3 ...] [d>=[[dd]mm]yyyy] [d<[[dd]mm]yyyy]')
+    @plot_request
     async def plotversus(self, ctx, *args: str):
         """Plot how often each user placed 1st, 2nd, 3rd, etc. among the group
         across all shared contests. Use ! prefix for Discord users, -c to force CF handle.

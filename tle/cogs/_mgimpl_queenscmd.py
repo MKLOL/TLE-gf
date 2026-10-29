@@ -20,6 +20,7 @@ from tle.cogs._minigame_helpers import (
     MinigameCogError, _mg, game_ranks,
     _display_rating, _display_peak, _display_games,
 )
+from tle.cogs._minigame_plot_limits import resolve_plot_members
 from tle.cogs._minigame_queens_filters import (
     _split_queens_weekday_filter, _split_queens_rating_date_filter, _split_queens_recalculate_filter,
     _filter_queens_rating_date_history,
@@ -170,11 +171,8 @@ class ImplQueensCmdMixin:
         (remaining, include_decay, excluded_ids, included_ids, weekdays,
          date_bounds) = (
             await self._extract_queens_rating_filters(ctx, game, args))
-        members = [await self._resolve_member(ctx, token) for token in remaining]
-        if not members:
-            if member_required:
-                raise MinigameCogError('A user is required for this command.')
-            members = [ctx.author]
+        members = await resolve_plot_members(
+            self, ctx, remaining, member_required=member_required)
         return (
             members, include_decay, excluded_ids, included_ids, weekdays,
             date_bounds, recalculate,

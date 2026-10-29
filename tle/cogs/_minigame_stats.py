@@ -5,6 +5,7 @@ from matplotlib import pyplot as plt
 from matplotlib import dates as mdates
 
 from tle.util import graph_common as gc
+from tle.util.plot_safety import close_figures
 from tle.cogs._minigame_common import (
     compute_streak, compute_longest_streak, pick_best_results,
     normalize_puzzle_date,
@@ -30,6 +31,7 @@ def _guess_position(row):
     return 0  # no green
 
 
+@close_figures
 def plot_guessgame_stats(rows, display_name, weekdays=None):
     """Generate a multi-panel GuessThe.Game stats image. Returns a discord.File."""
     best = pick_best_results(rows)

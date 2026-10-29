@@ -7,6 +7,7 @@ from matplotlib import dates as mdates
 from matplotlib import pyplot as plt
 
 from tle.util import graph_common as gc
+from tle.util.plot_safety import close_figures
 from tle.cogs._minigame_stats_text import (
     draw_player_name,
     safe_player_name as _safe_player_name,
@@ -341,6 +342,7 @@ def _duration_or_dash(value):
     return format_duration(value) if value is not None else '—'
 
 
+@close_figures
 def plot_akari_stats(results, display_name, weekdays=None, *,
                      as_of_date=None):
     """Render a light, Discord-friendly seven-day Akari dashboard."""

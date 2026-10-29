@@ -6,6 +6,7 @@ from tle.util import codeforces_common as cf_common
 
 from tle.cogs._minigame_akari import AKARI_GAME
 from tle.cogs._minigame_helpers import MinigameCogError, _mg
+from tle.cogs._minigame_plot_limits import resolve_plot_members
 from tle.cogs._minigame_queens_filters import (
     _filter_queens_rating_date_rows,
     _filter_queens_weekday_rows,
@@ -159,11 +160,8 @@ class ImplAkariDMixin:
         (remaining, include_decay, excluded_ids, included_ids,
          include_inactive, test_decay) = await self._extract_akari_filters(
             ctx, args)
-        members = [await self._resolve_member(ctx, token) for token in remaining]
-        if not members:
-            if member_required:
-                raise MinigameCogError('A user is required for this command.')
-            members = [ctx.author]
+        members = await resolve_plot_members(
+            self, ctx, remaining, member_required=member_required)
         return (members, include_decay, excluded_ids, included_ids,
                 include_inactive, test_decay)
 

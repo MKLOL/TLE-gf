@@ -8,6 +8,7 @@ in rather than hardcoded: Akari is green, Queens purple.
 from matplotlib import pyplot as plt
 
 from tle.util import graph_common as gc
+from tle.util.plot_safety import close_figures
 from tle.cogs._minigame_stats_text import draw_player_name
 from tle.cogs._minigame_common import format_duration
 from tle.cogs._minigame_weekly import top_and_bottom
@@ -248,6 +249,7 @@ def _personal_summary(recap, name_fn):
     return f'YOUR WEEK  ·  {"  ·  ".join(parts)}'
 
 
+@close_figures
 def plot_weekly_recap(recap, name_fn, palette=None):
     """Render the weekly recap panel and return it as a Discord file."""
     palette = palette or AKARI_PALETTE

@@ -8,6 +8,7 @@ before any ``tle`` module is loaded.
 """
 import sys
 import types
+from contextlib import nullcontext
 
 # ── Stub ALL external dependencies ──────────────────────────────────────
 _STUB_MODULES = [
@@ -64,6 +65,9 @@ _pd_plotting.register_matplotlib_converters = lambda: None
 _pd.plotting = _pd_plotting
 
 # matplotlib stubs
+sys.modules['matplotlib'].rc_context = lambda *args, **kwargs: nullcontext()
+sys.modules['matplotlib.pyplot'].get_fignums = lambda: []
+sys.modules['matplotlib.pyplot'].close = lambda *args: None
 _mpl_ticker = sys.modules['matplotlib.ticker']
 _mpl_ticker.MultipleLocator = type('MultipleLocator', (), {'__init__': lambda self, *a: None})
 

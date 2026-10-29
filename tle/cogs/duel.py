@@ -6,6 +6,7 @@ import asyncio
 from discord.ext import commands
 from collections import defaultdict
 from matplotlib import pyplot as plt
+from tle.util.plot_safety import plot_request
 
 from tle import constants
 from tle.util.db.user_db_conn import Duel, DuelType, Winner
@@ -363,6 +364,7 @@ class Dueling(DuelImplMixin, commands.Cog):
 
     # rating does not plot rating changes through lockouts
     @duel.command(brief='Plot rating', usage='[duelist]')
+    @plot_request
     async def rating(self, ctx, *members: discord.Member):
         """Plot duelist's rating."""
         members = members or (ctx.author, )

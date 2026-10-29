@@ -17,6 +17,11 @@ from tle.util import codeforces_api as cf
 from tle.util import codeforces_common as cf_common
 from tle.util import discord_common
 from tle.util import graph_common as gc
+from tle.util.plot_safety import plot_request
+from tle.cogs._graph_input_limits import (
+    MAX_PHASE_DAYS, MAX_SUBMISSIONS_PER_HANDLE,
+    fetch_plot_submissions, plot_integer,
+)
 
 from tle.cogs._graph_helpers import (
     GraphCogError,
@@ -30,6 +35,7 @@ from tle.cogs._graph_helpers import (
 )
 
 
+@plot_request
 async def rating(cog, ctx, *args: str):
     """Plots Codeforces rating graph for the handles provided."""
     (zoom, number, peak), args = cf_common.filter_flags(args, ['+zoom' , '+number', '+peak'])
@@ -89,6 +95,7 @@ async def rating(cog, ctx, *args: str):
     await ctx.send(embed=embed, file=discord_file)
 
 
+@plot_request
 async def performance(cog, ctx, *args: str):
     """Plots Codeforces performance graph for the handles provided."""
     (zoom, peak), args = cf_common.filter_flags(args, ['+zoom' , '+peak'])
@@ -144,6 +151,7 @@ async def performance(cog, ctx, *args: str):
     await ctx.send(embed=embed, file=discord_file)
 
 
+@plot_request
 async def extreme(cog, ctx, *args: str):
     """Plots pairs of lowest rated unsolved problem and highest rated solved problem for every
     contest that was rated for the given user.
@@ -166,7 +174,8 @@ async def extreme(cog, ctx, *args: str):
     contest_ids = [change.contestId for change in ratingchanges]
 
     subs_by_contest_id = {contest_id: [] for contest_id in contest_ids}
-    for sub in await cf.user.status(handle=handle):
+    submissions, = await fetch_plot_submissions((handle,), status=cf.user.status)
+    for sub in submissions:
         if sub.contestId in subs_by_contest_id:
             subs_by_contest_id[sub.contestId].append(sub)
 
@@ -187,13 +196,14 @@ async def extreme(cog, ctx, *args: str):
     await ctx.send(embed=embed, file=discord_file)
 
 
+@plot_request
 async def solved(cog, ctx, *args: str):
     """Shows a histogram of solved problems' rating on Codeforces for the handles provided."""
     filt = cf_common.SubFilter()
     args = filt.parse(args)
     handles = args or ('!' + str(ctx.author.id),)
     handles = await cf_common.resolve_handles(ctx, cog.converter, handles)
-    resp = [await cf.user.status(handle=handle) for handle in handles]
+    resp = await fetch_plot_submissions(handles, status=cf.user.status)
     all_solved_subs = [filt.filter_subs(submissions) for submissions in resp]
 
     if not any(all_solved_subs):
@@ -237,6 +247,7 @@ async def solved(cog, ctx, *args: str):
     await ctx.send(embed=embed, file=discord_file)
 
 
+@plot_request
 async def hist(cog, ctx, *args: str):
     """Shows the histogram of problems solved on Codeforces over time for the handles provided"""
     filt = cf_common.SubFilter()
@@ -245,17 +256,15 @@ async def hist(cog, ctx, *args: str):
     handles = []
     for arg in args:
         if arg[0:11] == 'phase_days=':
-            phase_days = int(arg[11:])
+            phase_days = plot_integer(arg[11:], 'phase_days', 1, MAX_PHASE_DAYS)
         else:
             handles.append(arg)
 
-    if phase_days < 1:
-        raise GraphCogError('Invalid parameters')
     phase_time = dt.timedelta(days=phase_days)
 
     handles = handles or ['!' + str(ctx.author.id)]
     handles = await cf_common.resolve_handles(ctx, cog.converter, handles)
-    resp = [await cf.user.status(handle=handle) for handle in handles]
+    resp = await fetch_plot_submissions(handles, status=cf.user.status)
     all_solved_subs = [filt.filter_subs(submissions) for submissions in resp]
 
     if not any(all_solved_subs):
@@ -318,13 +327,14 @@ async def hist(cog, ctx, *args: str):
     await ctx.send(embed=embed, file=discord_file)
 
 
+@plot_request
 async def curve(cog, ctx, *args: str):
     """Plots the count of problems solved over time on Codeforces for the handles provided."""
     filt = cf_common.SubFilter()
     args = filt.parse(args)
     handles = args or ('!' + str(ctx.author.id),)
     handles = await cf_common.resolve_handles(ctx, cog.converter, handles)
-    resp = [await cf.user.status(handle=handle) for handle in handles]
+    resp = await fetch_plot_submissions(handles, status=cf.user.status)
     all_solved_subs = [filt.filter_subs(submissions) for submissions in resp]
 
     if not any(all_solved_subs):
@@ -354,6 +364,7 @@ async def curve(cog, ctx, *args: str):
     await ctx.send(embed=embed, file=discord_file)
 
 
+@plot_request
 async def scatter(cog, ctx, *args):
     """Plot Codeforces rating overlaid on a scatter plot of problems solved.
     Also plots a running average of ratings of problems solved in practice."""
@@ -364,22 +375,20 @@ async def scatter(cog, ctx, *args):
     handle, bin_size, point_size = None, 10, 3
     for arg in args:
         if arg[0:2] == 'b=':
-            bin_size = int(arg[2:])
+            bin_size = plot_integer(arg[2:], 'b', 1, MAX_SUBMISSIONS_PER_HANDLE)
         elif arg[0:2] == 's=':
-            point_size = int(arg[2:])
+            point_size = plot_integer(arg[2:], 's', 1, 100)
         else:
             if handle:
                 raise GraphCogError('Only one handle allowed.')
             handle = arg
 
-    if bin_size < 1 or point_size < 1 or point_size > 100:
-        raise GraphCogError('Invalid parameters')
-
     handle = handle or '!' + str(ctx.author.id)
     handle, = await cf_common.resolve_handles(ctx, cog.converter, (handle,))
     rating_resp = [await cf.user.rating(handle=handle)]
     rating_resp = [filt.filter_rating_changes(rating_changes) for rating_changes in rating_resp]
-    submissions = filt.filter_subs(await cf.user.status(handle=handle))
+    submissions, = await fetch_plot_submissions((handle,), status=cf.user.status)
+    submissions = filt.filter_subs(submissions)
 
     def extract_time_and_rating(submissions):
         return [(dt.datetime.fromtimestamp(sub.creationTimeSeconds), sub.problem.rating)

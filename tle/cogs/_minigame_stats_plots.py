@@ -5,6 +5,7 @@ from matplotlib import pyplot as plt
 from tle.util import graph_common as gc
 from tle.util.akari_rating import AKARI_RANKS
 from tle.cogs._minigame_common import normalize_puzzle_date
+from tle.cogs._minigame_plot_limits import check_plot_player_count
 
 
 def _plot_akari_multi(series, legend_entries, *, ranks=None):
@@ -20,6 +21,7 @@ def _plot_akari_multi(series, legend_entries, *, ranks=None):
     y-window to span every series' values.  Lines pick consecutive colours
     from the rating colour cycle — same palette as CF's rating graph.
     """
+    check_plot_player_count(len(series))
     plt.clf()
     plt.axes().set_prop_cycle(gc.rating_color_cycler)
     all_values = []
@@ -60,6 +62,7 @@ def plot_akari_rating(series, *, ranks=None):
     Single-user is just the trivial ``len(series) == 1`` case — it still
     looks like the previous single-user graph.
     """
+    check_plot_player_count(len(series))
     plotted = []
     legend_entries = []
     for history, display_name in series:
@@ -85,6 +88,7 @@ def plot_akari_performance(series, *, ranks=None):
     The legend shows each user's *current rating*, not the latest
     performance point, to match the look of :func:`plot_akari_rating`.
     """
+    check_plot_player_count(len(series))
     plotted = []
     legend_entries = []
     for history, display_name, current_rating in series:

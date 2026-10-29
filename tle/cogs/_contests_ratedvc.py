@@ -5,6 +5,7 @@ from collections import defaultdict
 import discord
 from discord.ext import commands
 from matplotlib import pyplot as plt
+from tle.util.plot_safety import plot_request
 
 from tle import constants
 from tle.util import codeforces_common as cf_common
@@ -247,6 +248,7 @@ class RatedVcMixin:
         paginator.paginate(self.bot, ctx.channel, pages, wait_time=5 * 60, set_pagenum_footers=True, author_id=ctx.author.id)
 
     @commands.command(brief='Plot vc rating for a list of at most 5 users', usage='@user1 @user2 ..')
+    @plot_request
     async def vcrating(self, ctx, *members: discord.Member):
         """Plots VC rating for at most 5 users."""
         members = members or (ctx.author, )
@@ -298,6 +300,7 @@ class RatedVcMixin:
         await ctx.send(embed=embed, file=discord_file)
 
     @commands.command(brief='Plot vc performance for a list of at most 5 users', aliases=['vcperf'], usage='@user1 @user2 ..')
+    @plot_request
     async def vcperformance(self, ctx, *members: discord.Member):
         """Plots VC performance for at most 5 users."""
         members = members or (ctx.author, )

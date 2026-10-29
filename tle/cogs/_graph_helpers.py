@@ -41,6 +41,23 @@ def _rating_at_percentile(ratings, percentile):
     return sorted_ratings[idx]
 
 
+def _compressed_percentile_curve(ratings):
+    """Keep both ends of each equal-rating run; preserve the exact curve.
+
+    A global percentile plot otherwise draws a point for every CF account,
+    even though most of those points are on the same vertical segments.
+    ``ratings`` is already sorted for the exact participant lookups.
+    """
+    xs, ys = [], []
+    n = len(ratings)
+    for index, rating in enumerate(ratings):
+        if (index == 0 or index == n - 1
+                or rating != ratings[index - 1] or rating != ratings[index + 1]):
+            xs.append(rating)
+            ys.append(100 * index / n)
+    return xs, ys
+
+
 def nice_sub_type(types):
     nice_map = {'CONTESTANT':'Contest: {}',
                 'OUT_OF_COMPETITION':'Unofficial: {}',

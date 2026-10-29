@@ -1,8 +1,17 @@
 import json
 import sqlite3
+import time
 from collections import namedtuple
+from pathlib import Path
 
 from tle.util import codeforces_api as cf
+
+
+class CacheQueryError(RuntimeError):
+    """A bounded, read-only rating query could not be completed safely."""
+
+
+_RATING_QUERY_MAX_ROWS = 2_000_000
 
 
 def _namedtuple_factory(cursor, row):
@@ -183,11 +192,46 @@ class CacheDbConn:
         self.conn.commit()
 
     def get_users_with_more_than_n_contests(self, time_cutoff, n):
+        return self._rating_handles(self.conn, time_cutoff, n)
+
+    @staticmethod
+    def _rating_handles(conn, time_cutoff, n):
         query = ('SELECT handle, COUNT(*) AS num_contests '
                  'FROM rating_change GROUP BY handle HAVING num_contests >= ? '
                  'AND MAX(rating_update_time) >= ?')
-        res = self.conn.execute(query, (n, time_cutoff,)).fetchall()
-        return [user[0] for user in res]
+        result = []
+        for row in conn.execute(query, (n, time_cutoff)):
+            if len(result) >= _RATING_QUERY_MAX_ROWS:
+                raise CacheQueryError('Too many rating records to process safely.')
+            result.append(row[0])
+        return result
+
+    def read_rating_data(self, operation, *args, cancel_event, timeout=15):
+        """Run in a worker using its own connection, never the live bot's DB.
+
+        SQLite's progress handler interrupts actual work on timeout/cancellation;
+        an asyncio timeout alone would leave the worker scanning in the background.
+        """
+        queries = {'handles': self._rating_handles,
+                   'historical': self._historical_ratings}
+        query = queries[operation]
+        deadline = time.monotonic() + timeout
+        uri = Path(self.db_file).resolve().as_uri() + '?mode=ro'
+        conn = sqlite3.connect(uri, uri=True, timeout=min(timeout, 1))
+        conn.set_progress_handler(
+            lambda: cancel_event.is_set() or time.monotonic() >= deadline,
+            10_000)
+        try:
+            if cancel_event.is_set() or time.monotonic() >= deadline:
+                raise CacheQueryError('Rating query was cancelled or timed out.')
+            return query(conn, *args)
+        except sqlite3.OperationalError as error:
+            if cancel_event.is_set() or time.monotonic() >= deadline:
+                raise CacheQueryError(
+                    'Rating query took too long; try a smaller selection.') from error
+            raise CacheQueryError('Rating cache is busy; please try again later.') from error
+        finally:
+            conn.close()
 
     def get_all_rating_changes(self):
         query = ('SELECT contest_id, name, handle, rank, rating_update_time, old_rating, new_rating '
@@ -239,14 +283,33 @@ class CacheDbConn:
         res = self.conn.execute(query, (handle,)).fetchall()
         return [cf.RatingChange._make(change) for change in res]
 
-    def get_all_ratings_before_timestamp(self, timestamp):
-        query = ('SELECT contest_id, "Dummy", handle, rank, rating_update_time, old_rating, new_rating '
-                 'FROM rating_change '
-                 'WHERE rating_update_time < ? '
-                 'GROUP BY handle '
-                 'HAVING MAX(rating_update_time)')
-        res = self.conn.execute(query, (timestamp,)).fetchall()
-        return [cf.RatingChange._make(change) for change in res]
+    def get_all_ratings_before_timestamp(self, timestamp, handles=None):
+        return self._historical_ratings(self.conn, timestamp, handles)
+
+    @staticmethod
+    def _historical_ratings(conn, timestamp, handles=None):
+        prefix = ("SELECT contest_id, 'Dummy', handle, rank, rating_update_time, "
+                  'old_rating, new_rating FROM rating_change '
+                  'WHERE rating_update_time < ? ')
+        suffix = 'GROUP BY handle HAVING MAX(rating_update_time)'
+        if handles is None:
+            batches = [None]
+        else:
+            handles = list(dict.fromkeys(handles))
+            if len(handles) > _RATING_QUERY_MAX_ROWS:
+                raise CacheQueryError('Too many rating records to process safely.')
+            batches = [handles[start:start + 500]
+                       for start in range(0, len(handles), 500)]
+        result = []
+        for batch in batches:
+            clause = ('AND handle IN (' + ','.join('?' for _ in batch) + ') '
+                      if batch is not None else '')
+            params = (timestamp, *(batch or ()))
+            for row in conn.execute(prefix + clause + suffix, params):
+                if len(result) >= _RATING_QUERY_MAX_ROWS:
+                    raise CacheQueryError('Too many rating records to process safely.')
+                result.append(cf.RatingChange._make(row))
+        return result
 
     def cache_problemset(self, problemset):
         query = ('INSERT OR REPLACE INTO problem2 '
