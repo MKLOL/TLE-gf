@@ -11,6 +11,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 import time
 
 import discord
@@ -29,6 +30,7 @@ _QUEENS_VIDEO_MAX_BYTES = 256 * 1024 * 1024
 # End-to-end analysis budget.  A 5-minute clip analyses in ~6 s on a laptop;
 # the bot host is slower, and ffmpeg decoding dominates, so leave headroom.
 _QUEENS_VIDEO_TIMEOUT_SECONDS = 180
+_QUEENS_VIDEO_CLEANUP_GRACE_SECONDS = 15
 # Peak RAM scales with the frame count, not the file size: the full-resolution
 # timer strip of every frame is held at once (~280 MB for 7.7k frames at
 # 880x1920, ~1 GB for 19k frames at 1080p/60 fps).  Refuse clips beyond this
@@ -37,6 +39,24 @@ _QUEENS_VIDEO_MAX_FRAMES = 10_000
 # Only one recording is decoded at a time: ffmpeg + numpy saturate every core.
 _QUEENS_VIDEO_MAX_CONCURRENT = 1
 _VIDEO_EXTENSIONS = ('.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi', '.3gp')
+
+
+class _AnalysisDeadline:
+    """A decoder deadline that can expire cooperatively when its caller leaves.
+
+    The decoder checks deadlines by subtracting ``time.monotonic()``. Keep
+    that protocol while allowing the event loop to signal its worker thread.
+    """
+
+    def __init__(self, timeout):
+        self.expires_at = time.monotonic() + timeout
+        self.cancelled = threading.Event()
+
+    def cancel(self):
+        self.cancelled.set()
+
+    def __sub__(self, now):
+        return -1 if self.cancelled.is_set() else self.expires_at - now
 
 
 def _is_video_attachment(attachment):
@@ -102,6 +122,14 @@ def format_queens_time_embed(game, result, source_message=None):
 
 
 class ImplQueensTimeMixin:
+    def _after_queens_video_worker(self, cleanup):
+        """Retain resources until the actual executor worker has finished."""
+        future = getattr(self, '_queens_video_worker', None)
+        if future is not None and not future.done():
+            future.add_done_callback(lambda _done: cleanup())
+        else:
+            cleanup()
+
     def _queens_video_gate(self):
         """Bot-wide gate (one cog instance) created lazily on the running loop."""
         gate = getattr(self, '_queens_video_semaphore', None)
@@ -143,8 +171,12 @@ class ImplQueensTimeMixin:
         if gate.locked():
             await ctx.send(embed=discord_common.embed_neutral(
                 'Another recording is being analysed; yours is queued.'))
-        async with gate:
+        await gate.acquire()
+        self._queens_video_worker = None
+        try:
             result = await self._queens_time_analyze_attachment(ctx, attachment)
+        finally:
+            self._after_queens_video_worker(gate.release)
         if 'error' in result:
             extra = ''
             if 'seconds_at_last_flip' in result:
@@ -165,7 +197,8 @@ class ImplQueensTimeMixin:
             async with typing():
                 return await self._queens_time_run(path)
         finally:
-            shutil.rmtree(tmpdir, ignore_errors=True)
+            self._after_queens_video_worker(
+                lambda: shutil.rmtree(tmpdir, ignore_errors=True))
 
     async def _queens_time_run(self, path):
         from tle.util.queens_video_analyze import analyze
@@ -174,14 +207,27 @@ class ImplQueensTimeMixin:
         )
         # The deadline is checked inside the decoder so ffmpeg is actually killed;
         # ``wait_for`` is only a backstop should the worker thread wedge.
-        deadline = time.monotonic() + _QUEENS_VIDEO_TIMEOUT_SECONDS
+        deadline = _AnalysisDeadline(_QUEENS_VIDEO_TIMEOUT_SECONDS)
         try:
             loop = asyncio.get_running_loop()
+            future = loop.run_in_executor(None, lambda: analyze(
+                path, deadline=deadline, max_frames=_QUEENS_VIDEO_MAX_FRAMES))
+            self._queens_video_worker = future
+
+            def finished(done):
+                if not done.cancelled():
+                    done.exception()  # Consume errors after the caller has left.
+
+            future.add_done_callback(finished)
             return await asyncio.wait_for(
-                loop.run_in_executor(None, lambda: analyze(
-                    path, deadline=deadline, max_frames=_QUEENS_VIDEO_MAX_FRAMES)),
-                timeout=_QUEENS_VIDEO_TIMEOUT_SECONDS + 15)
+                asyncio.shield(future),
+                timeout=(_QUEENS_VIDEO_TIMEOUT_SECONDS
+                         + _QUEENS_VIDEO_CLEANUP_GRACE_SECONDS))
+        except asyncio.CancelledError:
+            deadline.cancel()
+            raise
         except (asyncio.TimeoutError, VideoDecodeTimeout):
+            deadline.cancel()
             raise MinigameCogError(
                 f'Gave up after {_QUEENS_VIDEO_TIMEOUT_SECONDS} s; the recording is '
                 f'too long to analyse.')

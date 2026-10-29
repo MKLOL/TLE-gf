@@ -62,7 +62,7 @@ def _strip_geometry(timer_mask, w0, h0):
     return box, unit, (sx0, sy0, sw, sh)
 
 
-def _decode_with_timer(path, deadline=None):
+def _decode_with_timer(path, deadline=None, max_frames=None):
     """Pass 1 streams the downscaled video and stops as soon as a solid chain of timer
     flips pins the timer's location. Pass 2 then decodes the video once, producing both
     the downscaled block changes and the full-resolution timer strip. (A clip too short
@@ -80,11 +80,13 @@ def _decode_with_timer(path, deadline=None):
         early['timer'] = tm
         return True
 
-    changed, ts, (w0, h0), strip = decode(path, SCALE_W, on_progress=locate, deadline=deadline)
+    changed, ts, (w0, h0), strip = decode(
+        path, SCALE_W, on_progress=locate, deadline=deadline, max_frames=max_frames)
     geo = None
     if 'timer' in early:
         _, _, geo = _strip_geometry(early['timer'], w0, h0)
-        changed, ts, (w0, h0), strip = decode(path, SCALE_W, strip_geo=geo, deadline=deadline)
+        changed, ts, (w0, h0), strip = decode(
+            path, SCALE_W, strip_geo=geo, deadline=deadline, max_frames=max_frames)
     return changed, ts, (w0, h0), strip, geo
 
 
@@ -143,16 +145,17 @@ def analyze(path, debug=False, _return_strip=False, templates_path=None, use_ocr
             deadline=None, max_frames=None):
     """Return a result dict; on failure it carries an ``error`` key instead of ``time_s``.
     ``deadline`` (``time.monotonic()``) bounds the ffmpeg work; see ``VideoDecodeTimeout``.
-    ``max_frames`` refuses longer clips with ``VideoTooLongError`` before decoding,
-    since peak memory grows with the frame count (see ``probe_frame_count``)."""
+    ``max_frames`` refuses known longer clips before decoding and also bounds the
+    actual frames produced by every decoder pass, independently of metadata."""
     if max_frames is not None:
         frames = probe_frame_count(path, deadline)
         if frames is not None and frames > max_frames:
             raise VideoTooLongError(frames, max_frames)
-    result = _analyze(path, debug, _return_strip, templates_path, use_ocr, deadline)
+    result = _analyze(path, debug, _return_strip, templates_path, use_ocr, deadline,
+                      max_frames=max_frames)
     if 'error' in result and any(k in result['error'] for k in _RETRY_ERRORS):
         retry = _analyze(path, debug, _return_strip, templates_path, use_ocr, deadline,
-                         dilate=True)
+                         dilate=True, max_frames=max_frames)
         if 'error' not in retry:
             retry['anchor'] = 'small digits (pooled timer search); ' + retry['anchor']
             return retry
@@ -161,7 +164,7 @@ def analyze(path, debug=False, _return_strip=False, templates_path=None, use_ocr
         # only when the digit OCR independently reads the same count.
         if use_ocr and any(k in retry['error'] for k in _RETRY_ERRORS):
             two = _analyze(path, debug, _return_strip, templates_path, use_ocr, deadline,
-                           dilate=True, min_events=2)
+                           dilate=True, min_events=2, max_frames=max_frames)
             if 'error' not in two:
                 two['anchor'] = 'two-tick solve (OCR-confirmed); ' + two['anchor']
                 return two
@@ -169,8 +172,8 @@ def analyze(path, debug=False, _return_strip=False, templates_path=None, use_ocr
 
 
 def _analyze(path, debug, _return_strip, templates_path, use_ocr, deadline, dilate=False,
-             min_events=MIN_FLIPS):
-    decoded = _decode_with_timer(path, deadline)
+             min_events=MIN_FLIPS, max_frames=None):
+    decoded = _decode_with_timer(path, deadline, max_frames=max_frames)
     changed, ts, _, _, _ = decoded
     scene = changed.mean(axis=(1, 2)) > SCENE_FRACTION       # per transition
     if min_events >= MIN_FLIPS:
@@ -183,10 +186,11 @@ def _analyze(path, debug, _return_strip, templates_path, use_ocr, deadline, dila
         if timer.sum() == 0:
             continue
         result = _measure(path, decoded, scene, timer, debug, _return_strip, templates_path,
-                          use_ocr, deadline, min_events)
+                          use_ocr, deadline, min_events, max_frames=max_frames)
         if 'error' in result and 'no finishing move' in result['error']:
             paused = _measure(path, decoded, scene, timer, debug, _return_strip,
-                              templates_path, use_ocr, deadline, min_events, use_last_chain=True)
+                              templates_path, use_ocr, deadline, min_events, use_last_chain=True,
+                              max_frames=max_frames)
             if 'error' not in paused:
                 paused['anchor'] = 'timer paused mid-solve (last chain); ' + paused['anchor']
                 result = paused
@@ -196,7 +200,7 @@ def _analyze(path, debug, _return_strip, templates_path, use_ocr, deadline, dila
 
 
 def _measure(path, decoded, scene, timer, debug, _return_strip, templates_path, use_ocr,
-             deadline, min_events, use_last_chain=False):
+             deadline, min_events, use_last_chain=False, max_frames=None):
     """Everything after the timer blocks are known: flips, anchoring, finish, OCR.
     ``use_last_chain`` measures from the last substantial tick chain instead of the
     longest: a Reset dialog or app switch pauses the timer mid-solve and the finish
@@ -210,7 +214,8 @@ def _measure(path, decoded, scene, timer, debug, _return_strip, templates_path, 
     x_units = timer_box[0]
     sx0, sy0, sw, sh = geo
     if strip is None or early_geo != geo:         # no (or a wrong) early location
-        strip = decode_strip(path, sx0, sy0, sw, sh, deadline=deadline)
+        strip = decode_strip(
+            path, sx0, sy0, sw, sh, deadline=deadline, max_frames=max_frames)
     strip = normalise_polarity(strip)
     sw, sh = strip.shape[2], strip.shape[1]
     n = min(len(strip), len(ts))

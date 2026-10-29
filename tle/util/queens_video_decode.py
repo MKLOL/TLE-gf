@@ -25,6 +25,10 @@ BLOCK = 4               # block size at analysis scale (16 px at full res)
 BLOCK_CHANGE = 10.0     # mean abs gray diff for a block to count as "changed"
 
 _PTS_RE = re.compile(rb'\bpts:\s*(-?\d+)')
+_MAX_SOURCE_PIXELS = 16 * 1024 * 1024
+_MAX_ANALYSIS_PIXELS = SCALE_W * 2048
+_MAX_CHUNK_BYTES = 8 * 1024 * 1024
+_MAX_STRIP_BYTES = 512 * 1024 * 1024
 
 
 class VideoDecodeError(RuntimeError):
@@ -142,26 +146,57 @@ def block_changes(a, b):
     return y > BLOCK_CHANGE * BLOCK * BLOCK
 
 
-def _decode_command(path, width, h, strip_geo, strip_path):
+def _check_frame_count(frames, max_frames):
+    if max_frames is not None and frames > max_frames:
+        raise VideoTooLongError(frames, max_frames)
+
+
+def _check_geometry(width, height, max_pixels, label):
+    if width <= 0 or height <= 0 or width * height > max_pixels:
+        raise VideoDecodeError(f'{label} exceeds safe decoding dimensions')
+
+
+def _frame_options(max_frames):
+    if max_frames is None:
+        return []
+    if max_frames < 1:
+        raise VideoDecodeError('frame limit must be positive')
+    # Decode one extra frame to distinguish an at-limit clip from a longer one.
+    return ['-frames:v', str(max_frames + 1)]
+
+
+def _load_strip(path, width, height, max_frames):
+    size = os.path.getsize(path)
+    if size > _MAX_STRIP_BYTES:
+        raise VideoDecodeError('timer strip exceeds the safe decoding byte limit')
+    if size % (width * height):
+        raise VideoDecodeError(f'strip decode size mismatch ({size} bytes for {width}x{height})')
+    _check_frame_count(size // (width * height), max_frames)
+    return np.fromfile(path, np.uint8, count=size).reshape(-1, height, width)
+
+
+def _decode_command(path, width, h, strip_geo, strip_path, max_frames=None):
     # ``-vsync passthrough`` rather than ``-fps_mode``: the latter only exists from
     # ffmpeg 5.1, and the Docker image (ubuntu:20.04) ships 4.2.  Newer ffmpeg
     # merely prints a deprecation warning, which the pts: regex ignores.
     scaled = f'showinfo=checksum=0,scale={width}:{h}'
+    frames = _frame_options(max_frames)
     if strip_geo is None:
         return ['ffmpeg', '-v', 'info', '-nostats', '-i', path, '-vsync', 'passthrough',
-                '-vf', scaled, '-pix_fmt', 'gray', '-f', 'rawvideo', '-']
+                '-vf', scaled, '-pix_fmt', 'gray', *frames, '-f', 'rawvideo', '-']
     x0, y0, sw, sh = strip_geo
     # two outputs fed from one decoder (per-output -vf shares the decoded frames; a
     # filter_complex split would copy every full-resolution frame)
     return ['ffmpeg', '-v', 'info', '-nostats', '-y', '-i', path,
             '-map', '0:v', '-vsync', 'passthrough', '-vf', scaled,
-            '-pix_fmt', 'gray', '-f', 'rawvideo', '-',
+            '-pix_fmt', 'gray', *frames, '-f', 'rawvideo', '-',
             '-map', '0:v', '-vsync', 'passthrough', '-vf', f'crop={sw}:{sh}:{x0}:{y0}',
-            '-pix_fmt', 'gray', '-f', 'rawvideo', strip_path]
+            '-pix_fmt', 'gray', *frames, '-fs', str(_MAX_STRIP_BYTES + 1),
+            '-f', 'rawvideo', strip_path]
 
 
 def decode(path, width=SCALE_W, chunk_frames=64, on_progress=None, strip_geo=None,
-           deadline=None):
+           deadline=None, max_frames=None):
     """One streaming decode pass. Returns (changed, ts, (w0, h0), strip):
     changed[i] = block-change mask between frame i and i+1, ts = exact per-frame timestamps
     (from showinfo pts * time_base). Downscaled frames are never kept in memory.
@@ -172,21 +207,36 @@ def decode(path, width=SCALE_W, chunk_frames=64, on_progress=None, strip_geo=Non
     `deadline` is a ``time.monotonic()`` value; passing it kills ffmpeg and raises
     ``VideoDecodeTimeout``."""
     w0, h0, tb = probe_stream(path, deadline)
+    _check_geometry(w0, h0, _MAX_SOURCE_PIXELS, 'source video')
     h = int(round(h0 * width / w0)) // 2 * 2
+    _check_geometry(width, h, _MAX_ANALYSIS_PIXELS, 'scaled video')
     fsize = width * h
+    chunk_frames = min(chunk_frames, max(1, _MAX_CHUNK_BYTES // fsize))
+    if chunk_frames < 1:
+        raise VideoDecodeError('decode chunk size must be positive')
     strip_file = None
     if strip_geo is not None:
         strip_geo = tuple(v // 2 * 2 for v in strip_geo)      # even: yuv420 crops round to even
+        x0, y0, sw, sh = strip_geo
+        _check_geometry(sw, sh, _MAX_SOURCE_PIXELS, 'timer strip')
+        if x0 < 0 or y0 < 0 or x0 + sw > w0 or y0 + sh > h0:
+            raise VideoDecodeError('timer strip lies outside the video')
         strip_file = tempfile.NamedTemporaryFile(suffix='.gray', delete=False)
         strip_file.close()
-    cmd = _decode_command(path, width, h, strip_geo,
-                          strip_file.name if strip_file else None)
     try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    except OSError:
+        return _decode_frames(
+            path, width, h, tb, (w0, h0), chunk_frames, on_progress, strip_geo,
+            strip_file.name if strip_file else None, deadline, max_frames)
+    finally:
         if strip_file:
             os.unlink(strip_file.name)
-        raise
+
+
+def _decode_frames(path, width, h, tb, source_size, chunk_frames, on_progress,
+                   strip_geo, strip_path, deadline, max_frames):
+    fsize = width * h
+    cmd = _decode_command(path, width, h, strip_geo, strip_path, max_frames)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     q = queue.Queue(maxsize=6)
     pts = []
 
@@ -221,6 +271,9 @@ def decode(path, width=SCALE_W, chunk_frames=64, on_progress=None, strip_geo=Non
             k = len(buf) // fsize
             if k == 0:
                 break
+            _check_frame_count(n + k, max_frames)
+            if strip_path and os.path.getsize(strip_path) > _MAX_STRIP_BYTES:
+                raise VideoDecodeError('timer strip exceeds the safe decoding byte limit')
             cur = np.frombuffer(buf, np.uint8, count=k * fsize).reshape(k, h, width)
             if prev is not None:
                 changed.append(block_changes(prev[None], cur[:1]))
@@ -247,38 +300,40 @@ def decode(path, width=SCALE_W, chunk_frames=64, on_progress=None, strip_geo=Non
                 pass
         proc.stdout.close()
         et.join()
-    try:
-        if rc != 0 and not stopped:
-            raise VideoDecodeError(f'ffmpeg failed ({rc}) on {os.path.basename(path)}')
-        if n < 2:
-            raise VideoDecodeError('video too short')
-        changed = np.concatenate(changed, axis=0)
-        ts = np.array([float(Fraction(v) * tb) for v in pts[:n]])
-        if len(ts) != n and not stopped:
-            ts = frame_times(path, deadline)[:n]
-        strip = None
-        if strip_file is not None:
-            _, _, sw, sh = strip_geo
-            raw = np.fromfile(strip_file.name, np.uint8)
-            if len(raw) % (sw * sh):
-                raise VideoDecodeError(
-                    f'strip decode size mismatch ({len(raw)} bytes for {sw}x{sh})')
-            strip = raw.reshape(-1, sh, sw)
-    finally:
-        if strip_file is not None:
-            os.unlink(strip_file.name)
-    return changed, ts, (w0, h0), strip
+    if rc != 0 and not stopped:
+        raise VideoDecodeError(f'ffmpeg failed ({rc}) on {os.path.basename(path)}')
+    if n < 2:
+        raise VideoDecodeError('video too short')
+    changed = np.concatenate(changed, axis=0)
+    ts = np.array([float(Fraction(v) * tb) for v in pts[:n]])
+    if len(ts) != n and not stopped:
+        ts = frame_times(path, deadline)[:n]
+    strip = None
+    if strip_path:
+        _, _, sw, sh = strip_geo
+        strip = _load_strip(strip_path, sw, sh, max_frames)
+        if len(strip) != n:
+            raise VideoDecodeError('timer strip ended before the decoded video')
+    return changed, ts, source_size, strip
 
 
-def decode_strip(path, x0, y0, w, h, deadline=None):
+def decode_strip(path, x0, y0, w, h, deadline=None, max_frames=None):
     """Full-resolution grayscale crop of every frame (used for the timer strip)."""
     # yuv420 sources make ffmpeg round odd crop sizes down to even, which would misalign
     # every frame: keep all four values even ourselves
     x0, y0, w, h = (v // 2 * 2 for v in (x0, y0, w, h))
-    raw = run(['ffmpeg', '-v', 'error', '-i', path, '-vsync', 'passthrough',
-               '-vf', f'crop={w}:{h}:{x0}:{y0}', '-pix_fmt', 'gray', '-f', 'rawvideo', '-'],
-              deadline=deadline)
-    if len(raw) % (w * h):
-        raise VideoDecodeError(f'strip decode size mismatch ({len(raw)} bytes for {w}x{h})')
-    n = len(raw) // (w * h)
-    return np.frombuffer(raw, np.uint8).reshape(n, h, w)
+    w0, h0, _ = probe_stream(path, deadline)
+    _check_geometry(w0, h0, _MAX_SOURCE_PIXELS, 'source video')
+    _check_geometry(w, h, _MAX_SOURCE_PIXELS, 'timer strip')
+    if x0 < 0 or y0 < 0 or x0 + w > w0 or y0 + h > h0:
+        raise VideoDecodeError('timer strip lies outside the video')
+    strip_file = tempfile.NamedTemporaryFile(suffix='.gray', delete=False)
+    strip_file.close()
+    try:
+        run(['ffmpeg', '-v', 'error', '-y', '-i', path, '-vsync', 'passthrough',
+             '-vf', f'crop={w}:{h}:{x0}:{y0}', '-pix_fmt', 'gray',
+             *_frame_options(max_frames), '-fs', str(_MAX_STRIP_BYTES + 1),
+             '-f', 'rawvideo', strip_file.name], deadline=deadline)
+        return _load_strip(strip_file.name, w, h, max_frames)
+    finally:
+        os.unlink(strip_file.name)
