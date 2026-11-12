@@ -25,6 +25,8 @@ class ImplMixin:
     # --- Admin config command impls ---
 
     async def _impl_add(self, ctx, emoji, threshold, color):
+        if threshold is None:
+            threshold = 4 if emoji == constants._DEFAULT_STAR else 3
         if threshold < 1:
             raise StarboardCogError('Threshold must be at least 1')
         color_val = constants._DEFAULT_STAR_COLOR
@@ -180,9 +182,10 @@ class ImplMixin:
 
         fixed = []
         for entry in entries:
-            emoji_family = cf_common.user_db.get_emoji_family(ctx.guild.id, entry.emoji)
-            old_count = cf_common.user_db.get_merged_reactor_count(message_id, emoji_family)
-            new_count = await self._resync_reactors(message, emoji_family)
+            _, old_count = cf_common.user_db.get_starboard_reaction_counts(
+                ctx.guild.id, message_id, entry.emoji)
+            _, new_count = await self._sync_board_reactions(
+                message, ctx.guild.id, entry.emoji, force=True)
             cf_common.user_db.update_starboard_author_and_count(
                 message_id, entry.emoji, str(message.author.id), new_count,
                 channel_id=channel_id,

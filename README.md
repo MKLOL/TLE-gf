@@ -21,6 +21,29 @@ The features of the bot are split into a number of cogs, each handling their own
 - **Starboard** Commands related to the starboard, which adds messages to a specific channel when enough users react with a ⭐️.
 - **CacheControl** Commands related to data caching.
 
+### Starboard fallback reactions
+
+Unconfigured reactions automatically use the configured ⭐ or 💊 board. A local
+heuristic reads custom emoji names or Unicode names: death, mockery, lying, flag and pill
+cues prefer 💊; ambiguous names default to ⭐. `reverse` and `nostar` are negation
+cues, excluding reactions from both boards rather than redirecting them to ⭐.
+Matching ignores case and separators, so `NoStar` and `no_star` also opt out.
+There is no server-emote list, AI call, or automatic alias creation. Explicit
+emoji/alias configuration always wins, and a destination without a configured
+channel is skipped.
+
+Each fallback emoji must independently reach the destination's configured
+threshold (4 on ⭐ by default, and 4 on the configured 💊 board). Existing aliases
+still pool as before. Two elephants plus two pills cannot qualify together. One post per
+board shows separate counts, such as `⭐ 4 :chocoGasp: 4`, or just
+`:chocoGasp: 4`. Every displayed group, including each fallback emoji, must
+meet the board's configured threshold. Existing posts remain when counts drop;
+groups below threshold disappear from the header. Leaderboard totals count each person once per
+board and message, including reactions made on the board post itself.
+
+Migration 1.67.0 raises existing ⭐ boards set to 3 to 4 on startup; other
+configured thresholds and existing posts are preserved.
+
 ## Installation
 > If you want to run the bot inside a docker container follow these [instructions](/Docker.md)
 
