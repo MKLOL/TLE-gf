@@ -1,11 +1,15 @@
 """Tests for gg/mgg interactive leaderboard rendering."""
 import asyncio
+import datetime
 from collections import namedtuple
+from contextlib import closing
 from types import SimpleNamespace
 
 from tle.cogs import handles as handles_module
 from tle.cogs.handles import Handles
+from tle.util import codeforces_api as cf
 from tle.util import codeforces_common as cf_common
+from tle.util.db.user_db_conn import UserDbConn
 
 
 class _FakeMember:
@@ -285,3 +289,74 @@ def test_monthlygitgudders_sends_monthly_image_rankings(monkeypatch):
 
     assert sent['file'] == 'fake-monthly-image'
     assert captured['rankings'] == [(0, 'u1', 'h1', 1700, 8)]
+
+
+def test_mgg_wins_ranks_completed_months_and_counts_ties(monkeypatch):
+    def timestamp(month, day):
+        return datetime.datetime(2025, month, day).timestamp()
+
+    members = [_FakeMember(i, f'u{i}') for i in (1, 2, 3, 4, 6)]
+    guild = _FakeGuild(1, members)
+    captured = {}
+
+    async def fake_send(*, embed):
+        captured['embed'] = embed
+
+    async def convert_member(ctx, arg):
+        return {member.mention: member for member in members}[arg]
+
+    ctx = SimpleNamespace(author=members[0], guild=guild, channel=object(), send=fake_send)
+    cog = _make_handles_cog()
+    cog.converter = SimpleNamespace(convert=convert_member)
+    monkeypatch.setattr(handles_module.paginator, 'paginate',
+                        lambda bot, channel, pages, **kw: captured.update(pages=pages))
+    cache = _FakeRatingChangesCache({
+        f'h{i}': [SimpleNamespace(ratingUpdateTimeSeconds=timestamp(1, 10) if i == 4 else 0)]
+        for i in range(1, 7)
+    })
+    monkeypatch.setattr(cf_common, 'cache2', SimpleNamespace(rating_changes_cache=cache))
+
+    current_month, _ = cf_common.get_start_and_end_of_month(datetime.datetime.now())
+    entries = [
+        ('1', 0, timestamp(1, 2), timestamp(1, 3)),
+        ('2', -100, timestamp(1, 4), timestamp(1, 5)),
+        ('2', -200, timestamp(1, 4), timestamp(1, 6)),
+        ('3', -100, timestamp(1, 7), timestamp(1, 8)),
+        ('4', 300, timestamp(1, 12), timestamp(1, 13)),  # No rating at month start.
+        ('5', 300, timestamp(1, 12), timestamp(1, 13)),  # Departed guild member.
+        ('6', 300, timestamp(1, 12), timestamp(1, 13)),  # Linked in a different guild.
+        ('1', -100, timestamp(3, 28), timestamp(3, 29)),  # 5 points doubled to 10.
+        ('2', 0, timestamp(3, 5), timestamp(3, 6)),
+        ('3', -100, timestamp(4, 2), timestamp(4, 3)),
+        ('2', 300, current_month + 1, current_month + 1),  # Ongoing month.
+        ('2', 300, timestamp(4, 4), None),  # Unfinished challenge.
+    ]
+    with closing(UserDbConn(':memory:')) as db:
+        for i in range(1, 7):
+            handle = f'h{i}'
+            db.set_handle(i, 2 if i == 6 else guild.id, handle)
+            user = cf.User(*([None] * len(cf.User._fields)))
+            db.cache_cf_user(user._replace(handle=handle, rating=1800, titlePhoto=''))
+        db.conn.executemany(
+            "INSERT INTO challenge (user_id, rating_delta, issue_time, finish_time, "
+            "problem_name, contest_id, p_index, status) VALUES (?, ?, ?, ?, 'P', 1, 'A', 0)",
+            entries,
+        )
+        monkeypatch.setattr(cf_common, 'user_db', db)
+
+        asyncio.run(Handles.monthlygitgudders(cog, ctx, 'wins'))
+        (page,) = captured['pages']
+        embed = page[1]
+        assert embed.title == 'MGG All-Time Wins'
+        assert embed.description.splitlines()[:3] == [
+            '**#1** <@1> — **2** wins',
+            '**#2** <@2> — **1** win',
+            '**#2** <@3> — **1** win',
+        ]
+        assert embed.description.count('<@') == 3
+
+        asyncio.run(Handles.monthlygitgudders(cog, ctx, 'wins', '<@2>'))
+        assert '<@2> has **1** win.' in captured['embed'].description
+
+        asyncio.run(Handles.monthlygitgudders(cog, ctx, 'wins', '<@4>'))
+        assert '<@4> has **0** wins.' in captured['embed'].description

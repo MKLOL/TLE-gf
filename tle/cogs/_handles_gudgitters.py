@@ -1,4 +1,7 @@
 import datetime
+from bisect import bisect_left, bisect_right
+from collections import Counter
+from functools import lru_cache
 
 import discord
 from discord.ext import commands
@@ -26,6 +29,31 @@ def _get_gudgitters_image(rankings):
     # ``tle.cogs.handles.get_gudgitters_image`` continue to take effect.
     from tle.cogs import handles as _handles_module
     return _handles_module.get_gudgitters_image(rankings)
+
+
+def _monthly_gudgitter_scores(entries, start_time, end_time):
+    scores = Counter()
+    bonus_start = end_time - cfc._ONE_WEEK_DURATION
+    bonus_active = start_time >= cfc._GITGUD_MORE_POINTS_START_TIME
+    for entry in entries:
+        if len(entry) < 3:
+            raise HandleCogError(f'Tuple size {len(entry)} for entry {entry[0]}')
+        user_id, delta, issue_time = entry[:3]
+        score = cfc._calculateGitgudScoreForDelta(int(delta))
+        if bonus_active and int(issue_time) >= bonus_start:
+            score *= 2
+        scores[user_id] += score
+    return scores.most_common()
+
+
+def _gudgitter_profile(ctx, user_id, *, showall=False):
+    if not showall and ctx.guild.get_member(int(user_id)) is None:
+        return None
+    handle = cf_common.user_db.get_handle(user_id, ctx.guild.id)
+    user = cf_common.user_db.fetch_cf_user(handle)
+    if user is None:
+        return None
+    return handle, user.rating
 
 
 class GudgittersMixin:
@@ -101,18 +129,13 @@ class GudgittersMixin:
         rows = []
         cache = cf_common.cache2.rating_changes_cache if start_time is not None else None
         for user_id, score in entries:
-            member = ctx.guild.get_member(int(user_id))
-            if not showall and member is None:
-                continue
             if score <= 0:
                 continue
-
-            handle = cf_common.user_db.get_handle(user_id, ctx.guild.id)
-            user = cf_common.user_db.fetch_cf_user(handle)
-            if user is None:
+            profile = _gudgitter_profile(ctx, user_id, showall=showall)
+            if profile is None:
                 continue
+            handle, rating = profile
 
-            rating = user.rating
             if start_time is not None:
                 rating_changes = cache.get_rating_changes_for_handle(handle)
                 rating_changes = [change for change in rating_changes if change.ratingUpdateTimeSeconds < start_time]
@@ -132,42 +155,18 @@ class GudgittersMixin:
             rows.append(_GudgitterRow(str(user_id), handle, rating, score))
         return rows
 
-    @commands.command(brief="Show all gudgitters of the month", aliases=["monthlygitgudders_all", "monthlygga", "monthlygitbadders_all", "mgga"], usage="[div1|div2|div3] [d=mmyyyy] [+all]")
-    async def monthlygudgitters_all(self, ctx, *args):
-        """Show the list of users of gitgud with their scores."""
-
-        # Calculate time range of given month (d=) or current month
-        now = datetime.datetime.now()
+    def _get_monthly_gudgitter_rows(self, ctx, args):
+        month = datetime.datetime.now()
         for arg in args:
-            if arg[0:2] == 'd=':
-                now = parse_date(arg[2:])
+            if arg.startswith('d='):
+                month = parse_date(arg[2:])
 
-        start_time, end_time = cf_common.get_start_and_end_of_month(now)
-
-        # more points seasons start at April 1st 2023 (timestamp: 1680300000) and is only active in the last 7 days of the month
-        morePointsActive = False
-        morePointsTime = end_time - cfc._ONE_WEEK_DURATION
-        if start_time >= cfc._GITGUD_MORE_POINTS_START_TIME:
-            morePointsActive = True
-
+        start_time, end_time = cf_common.get_start_and_end_of_month(month)
         division, showall = _parse_gudgitter_args(args)
-
-        # get gitgud of month and calculate scores
-        results = cf_common.user_db.get_gudgitters_timerange(start_time, end_time)
-        res = {}
-        for entry in results:
-            res[entry[0]] = 0
-        for entry in results:
-            if len(entry) >= 3:
-                score = cfc._calculateGitgudScoreForDelta(int(entry[1]))
-                # @@ add finish time constraint (both times need to be within the more points range)
-                res[entry[0]] += 2 * score if morePointsActive and int(entry[2]) >= morePointsTime else score
-            else:
-                raise HandleCogError(f'Tuple size {len(entry)} for entry {entry[0]}')
-
+        entries = cf_common.user_db.get_gudgitters_timerange(start_time, end_time)
         rows = self._build_gudgitter_rows(
             ctx,
-            sorted(res.items(), key=lambda item: item[1], reverse=True),
+            _monthly_gudgitter_scores(entries, start_time, end_time),
             division=division,
             showall=showall,
             start_time=start_time,
@@ -175,6 +174,12 @@ class GudgittersMixin:
 
         if not rows:
             raise HandleCogError('No one has completed a gitgud challenge, send ;gitgud to request and ;gotgud to mark it as complete')
+        return month, rows
+
+    @commands.command(brief="Show all gudgitters of the month", aliases=["monthlygitgudders_all", "monthlygga", "monthlygitbadders_all", "mgga"], usage="[div1|div2|div3] [d=mmyyyy] [+all]")
+    async def monthlygudgitters_all(self, ctx, *args):
+        """Show the list of users of gitgud with their scores."""
+        now, rows = self._get_monthly_gudgitter_rows(ctx, args)
         title = f'MGG Leaderboard ({now.strftime("%b %Y")})'
         pages = self._make_gudgitter_pages(ctx, rows, title)
         paginator.paginate(self.bot, ctx.channel, pages, wait_time=_PAGINATE_WAIT_TIME,
@@ -194,43 +199,87 @@ class GudgittersMixin:
         rankings = self._make_gudgitter_image_rankings(ctx, rows)
         await ctx.send(file=_get_gudgitters_image(rankings))
 
-    @commands.command(brief="Show gudgitters of the month", aliases=["monthlygg", "monthlygitbadders", "mgg"], usage="[div1|div2|div3] [d=mmyyyy] [+all]")
+    @commands.command(
+        brief="Show the monthly gitgud leaderboard or all-time win counts",
+        aliases=["monthlygg", "monthlygitbadders", "mgg"],
+        usage="[div1|div2|div3] [d=mmyyyy] [+all] | wins [@member]",
+    )
     async def monthlygitgudders(self, ctx, *args):
-        """Show the top monthly gitgudders as a color-coded image."""
-        now = datetime.datetime.now()
-        for arg in args:
-            if arg[0:2] == 'd=':
-                now = parse_date(arg[2:])
+        """Show the monthly leaderboard image. Use wins [@member] to see first-place finishes in completed months, including ties."""
+        if args and args[0].lower() == 'wins':
+            await self._show_monthly_gudgitter_wins(ctx, ' '.join(args[1:]))
+            return
 
-        start_time, end_time = cf_common.get_start_and_end_of_month(now)
-
-        morePointsActive = False
-        morePointsTime = end_time - cfc._ONE_WEEK_DURATION
-        if start_time >= cfc._GITGUD_MORE_POINTS_START_TIME:
-            morePointsActive = True
-
-        division, showall = _parse_gudgitter_args(args)
-
-        results = cf_common.user_db.get_gudgitters_timerange(start_time, end_time)
-        res = {}
-        for entry in results:
-            res[entry[0]] = 0
-        for entry in results:
-            if len(entry) >= 3:
-                score = cfc._calculateGitgudScoreForDelta(int(entry[1]))
-                res[entry[0]] += 2 * score if morePointsActive and int(entry[2]) >= morePointsTime else score
-            else:
-                raise HandleCogError(f'Tuple size {len(entry)} for entry {entry[0]}')
-
-        rows = self._build_gudgitter_rows(
-            ctx,
-            sorted(res.items(), key=lambda item: item[1], reverse=True),
-            division=division,
-            showall=showall,
-            start_time=start_time,
-        )
-
-        if not rows:
-            raise HandleCogError('No one has completed a gitgud challenge, send ;gitgud to request and ;gotgud to mark it as complete')
+        _, rows = self._get_monthly_gudgitter_rows(ctx, args)
         rankings = self._make_gudgitter_image_rankings(ctx, rows)
         await ctx.send(file=_get_gudgitters_image(rankings))
+
+    def _count_monthly_gudgitter_wins(self, ctx):
+        current_month, _ = cf_common.get_start_and_end_of_month(datetime.datetime.now())
+        history = cf_common.user_db.get_gudgitters_history(ctx.guild.id, current_month)
+        wins = Counter()
+        if not history:
+            return wins
+
+        @lru_cache(maxsize=None)
+        def first_rating_time(user_id):
+            profile = _gudgitter_profile(ctx, user_id)
+            if profile is None:
+                return float('inf')
+            handle, _ = profile
+            return min(
+                (change.ratingUpdateTimeSeconds for change in
+                 cf_common.cache2.rating_changes_cache.get_rating_changes_for_handle(handle)),
+                default=float('inf'),
+            )
+
+        # Match the monthly leaderboard's inclusive bounds for completions
+        # timestamped exactly at the start of a month.
+        finish_times = [entry[3] for entry in history]
+        first_month = datetime.datetime.fromtimestamp(finish_times[0] - 1)
+        start, end = cf_common.get_start_and_end_of_month(first_month)
+        while start < current_month:
+            left = bisect_left(finish_times, start)
+            right = bisect_right(finish_times, end)
+            winning_score = 0
+            for user_id, score in _monthly_gudgitter_scores(history[left:right], start, end):
+                if score < winning_score:
+                    break
+                # Even the unfiltered monthly board requires a rating before the month starts.
+                if first_rating_time(user_id) < start:
+                    wins[int(user_id)] += 1
+                    winning_score = score
+            start, end = cf_common.get_start_and_end_of_month(datetime.datetime.fromtimestamp(end))
+        return wins
+
+    async def _show_monthly_gudgitter_wins(self, ctx, member_arg):
+        member = await self.converter.convert(ctx, member_arg) if member_arg else None
+        wins = self._count_monthly_gudgitter_wins(ctx)
+        title = 'MGG All-Time Wins'
+        color = discord_common.random_cf_color()
+        summary = 'Completed months only. Everyone tied for first earns a win.'
+        if member is not None:
+            count = wins[member.id]
+            unit = 'win' if count == 1 else 'wins'
+            embed = discord.Embed(title=title, color=color,
+                                  description=f'{member.mention} has **{count}** {unit}.\n\n{summary}')
+            await ctx.send(embed=embed)
+            return
+        if not wins:
+            await ctx.send(embed=discord.Embed(title=title, color=color,
+                                               description='No completed monthly leaderboards have winners yet.'))
+            return
+
+        ordered = sorted(wins.items(), key=lambda entry: (-entry[1], entry[0]))
+        ranked = ranking.rank_items(ordered, lambda entry: entry[1])
+        pages = []
+        for chunk in paginator.chunkify(ranked, _LEADERBOARD_PER_PAGE):
+            lines = []
+            for rank, (user_id, count) in chunk:
+                unit = 'win' if count == 1 else 'wins'
+                lines.append(f'**#{rank}** <@{user_id}> — **{count}** {unit}')
+            lines.extend(('', summary))
+            embed = discord.Embed(title=title, color=color, description='\n'.join(lines))
+            pages.append((None, embed))
+        paginator.paginate(self.bot, ctx.channel, pages, wait_time=_PAGINATE_WAIT_TIME,
+                           set_pagenum_footers=True, author_id=ctx.author.id)

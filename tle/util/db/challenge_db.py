@@ -94,6 +94,17 @@ class ChallengeDbMixin:
         '''
         return self.conn.execute(query, (timestampStart,timestampEnd)).fetchall()
 
+    def get_gudgitters_history(self, guild_id, end_time):
+        """Return completed challenges for users with a linked guild handle."""
+        query = """
+            SELECT c.user_id, c.rating_delta, c.issue_time, c.finish_time
+            FROM challenge AS c
+            JOIN user_handle AS h ON h.user_id = c.user_id
+            WHERE h.guild_id = ? AND c.finish_time <= ?
+            ORDER BY c.finish_time
+        """
+        return self.conn.execute(query, (str(guild_id), end_time)).fetchall()
+
     def get_gudgitters(self):
         query = '''
             SELECT user_id, score FROM user_challenge
