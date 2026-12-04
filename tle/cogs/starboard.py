@@ -70,6 +70,18 @@ class Starboard(
         """Group for commands involving the starboard."""
         await ctx.send_help(ctx.command)
 
+    @starboard.command(brief='Exclude this thread or channel from all boards', ignore_extra=False)
+    @commands.has_any_role(constants.TLE_ADMIN, constants.TLE_MODERATOR)
+    async def disable(self, ctx):
+        """Exclude this thread alone, or this channel and all its threads."""
+        await self._set_board_exclusion(ctx, disabled=True)
+
+    @starboard.command(brief='Clear the board exclusion set here', ignore_extra=False)
+    @commands.has_any_role(constants.TLE_ADMIN, constants.TLE_MODERATOR)
+    async def enable(self, ctx):
+        """Clear the exclusion set here. Other exclusions and NSFW settings still apply."""
+        await self._set_board_exclusion(ctx, disabled=False)
+
     @starboard.command(brief='Add an emoji to the starboard')
     @commands.has_role(constants.TLE_ADMIN)
     async def add(self, ctx, emoji: str = constants._DEFAULT_STAR, threshold: int = None, color: str = None):

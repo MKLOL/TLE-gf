@@ -52,6 +52,23 @@ class CoreMixin(ReactionGroupsMixin, RankingMixin):
             return ch
         return await self.bot.fetch_channel(channel_id)
 
+    async def _source_is_blocked(self, guild_id, channel_id, channel):
+        """Apply the exact source exclusion and the thread's inherited restrictions."""
+        if channel is None:
+            return True
+        if getattr(channel, 'nsfw', False):
+            return True
+        parent_id = getattr(channel, 'parent_id', None)
+        if cf_common.user_db.is_starboard_source_disabled(guild_id, channel_id, parent_id):
+            return True
+        if parent_id is None:
+            return False
+        parent = getattr(channel, 'parent', None)
+        if parent is None:
+            parent = await self._resolve_channel(parent_id)
+        # If the parent cannot be resolved, do not publish its thread content.
+        return parent is None or getattr(parent, 'nsfw', False)
+
     @staticmethod
     def _user_default_emoji(guild_id, user_id):
         """Per-user default emoji for ``;starboard`` leaderboard commands.
@@ -170,11 +187,14 @@ class CoreMixin(ReactionGroupsMixin, RankingMixin):
                 except discord.NotFound:
                     logger.warning(f'Reaction remove: channel {source_channel_id} not found')
                     return
+                if await self._source_is_blocked(guild_id, source_channel_id, channel):
+                    return
                 message = await channel.fetch_message(original_msg_id)
                 _, count = cf_common.user_db.get_starboard_reaction_counts(
                     guild_id, original_msg_id, main_emoji)
                 cf_common.user_db.update_starboard_author_and_count(
-                    original_msg_id, main_emoji, str(message.author.id), count
+                    original_msg_id, main_emoji, str(message.author.id), count,
+                    channel_id=source_channel_id,
                 )
                 logger.info(f'Updated star count for msg={original_msg_id} emoji={main_emoji} '
                             f'author={message.author.id} new_count={count}')
@@ -250,34 +270,35 @@ class CoreMixin(ReactionGroupsMixin, RankingMixin):
         if sb_channel is None:
             return
         try:
+            if not sb_entry.channel_id:
+                return
+            source_ch = await self._resolve_channel(int(sb_entry.channel_id))
+            if await self._source_is_blocked(guild_id, sb_entry.channel_id, source_ch):
+                return
             sb_msg = await sb_channel.fetch_message(int(sb_entry.starboard_msg_id))
 
             if FULL_RE_RENDER or self._is_old_format(sb_msg):
                 if original_message is None:
-                    if not sb_entry.channel_id:
-                        return
-                    try:
-                        source_ch = await self._resolve_channel(int(sb_entry.channel_id))
-                    except discord.NotFound:
-                        return
                     original_message = await source_ch.fetch_message(int(original_msg_id))
                 forward_snapshot = await resolve_forward_snapshot(
                     original_message, self._resolve_channel)
                 content, embeds, files = await self._build_board_message(
                     original_message, emoji_str, count, entry.color, guild_id,
                     forward_snapshot)
-                await sb_msg.edit(content=content, embeds=embeds, attachments=files)
-                logger.info(f'Full re-render starboard message: msg={original_msg_id} '
-                            f'emoji={emoji_str} count={count}')
+                edits = dict(content=content, embeds=embeds, attachments=files)
             else:
                 source_channel_id = sb_entry.channel_id or '0'
                 jump_url = f'https://discord.com/channels/{guild_id}/{source_channel_id}/{original_msg_id}'
                 counts = self._board_header_counts(
                     guild_id, original_msg_id, emoji_str)
                 new_content = _starboard_content(emoji_str, count, jump_url, counts)
-                await sb_msg.edit(content=new_content)
-                logger.debug(f'Live-updated starboard content: msg={original_msg_id} '
-                             f'emoji={emoji_str} count={count}')
+                edits = dict(content=new_content)
+            # A moderator can disable the source while the post or its media is loading.
+            if cf_common.user_db.is_starboard_source_disabled(
+                    guild_id, sb_entry.channel_id, getattr(source_ch, 'parent_id', None)):
+                return
+            await sb_msg.edit(**edits)
+            logger.debug(f'Updated starboard post for msg={original_msg_id} emoji={emoji_str} count={count}')
         except Exception as e:
             logger.warning(f'Failed to live-update starboard message for '
                            f'original={original_msg_id}: {e}')
@@ -305,6 +326,8 @@ class CoreMixin(ReactionGroupsMixin, RankingMixin):
             channel = await self._resolve_channel(payload.channel_id)
         except discord.NotFound:
             raise StarboardCogError(f'Source channel {payload.channel_id} not found')
+        if await self._source_is_blocked(payload.guild_id, payload.channel_id, channel):
+            return
         message = await channel.fetch_message(payload.message_id)
 
         forward_snapshot = await resolve_forward_snapshot(
@@ -326,7 +349,8 @@ class CoreMixin(ReactionGroupsMixin, RankingMixin):
             already_exists = cf_common.user_db.check_exists_starboard_message_v1(message.id, emoji_str)
             if already_exists:
                 cf_common.user_db.update_starboard_author_and_count(
-                    message.id, emoji_str, str(message.author.id), reaction_count)
+                    message.id, emoji_str, str(message.author.id), reaction_count,
+                    channel_id=payload.channel_id)
                 await self._update_starboard_message(
                     payload.guild_id, message.id, emoji_str, reaction_count,
                     original_message=message)
@@ -340,12 +364,18 @@ class CoreMixin(ReactionGroupsMixin, RankingMixin):
             content, embeds, files = await self._build_board_message(
                 message, emoji_str, reaction_count, color, payload.guild_id,
                 forward_snapshot)
+            if cf_common.user_db.is_starboard_source_disabled(
+                    payload.guild_id, payload.channel_id, getattr(channel, 'parent_id', None)):
+                return
             starboard_message = await starboard_channel.send(
                 content=content, embeds=embeds, files=files)
             cf_common.user_db.add_starboard_message_v1(
                 message.id, starboard_message.id, guild.id, emoji_str,
                 author_id=str(message.author.id),
-                channel_id=str(channel.id)
+                channel_id=str(channel.id),
+                # Preserve the admission snapshot if someone unreacted while
+                # Discord was sending the post (before a tracked row existed).
+                qualified_emojis=[emoji for emoji, count in counts if count >= threshold],
             )
             # Count update runs after reactor collection so the sticky
             # narcissus hook sees a self-react that predates the post.

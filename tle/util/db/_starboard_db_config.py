@@ -6,6 +6,10 @@ resolves on the combined connection object exactly as before.
 """
 
 
+def _starboard_source_key(channel_id):
+    return f'starboard_disabled:{channel_id}'
+
+
 class GuildConfigDbMixin:
     """Per-guild key-value config (feature gates etc.). Expects ``self.conn``."""
 
@@ -51,3 +55,14 @@ class GuildConfigDbMixin:
         guild_id = str(guild_id)
         query = 'SELECT key, value FROM guild_config WHERE guild_id = ?'
         return self.conn.execute(query, (guild_id,)).fetchall()
+
+    def set_starboard_source_disabled(self, guild_id, channel_id, disabled):
+        key = _starboard_source_key(channel_id)
+        if disabled:
+            self.set_guild_config(guild_id, key, '1')
+        else:
+            self.delete_guild_config(guild_id, key)
+
+    def is_starboard_source_disabled(self, guild_id, channel_id, parent_id=None):
+        return any(self.get_guild_config(guild_id, _starboard_source_key(scope)) == '1'
+                   for scope in (channel_id, parent_id) if scope is not None)

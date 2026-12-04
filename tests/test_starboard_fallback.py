@@ -32,6 +32,18 @@ from tle.util.starboard_routing import STAR, PILL, fallback_board
     ('<a:LyingFace:932>', PILL), ('<:lyingcat:933>', PILL),
     ('🤥', PILL), ('<:reverse_lying:934>', None),
     ('<:flying:935>', STAR), ('<:truthful_face:936>', STAR),
+    ('🍆', PILL), ('<:eggplant:950>', PILL), ('<:aubergine:951>', PILL),
+    ('<:reverse_eggplant:952>', None),
+    ('🎐', PILL), ('🥚', PILL),
+    ('<:wind_chime:953>', PILL), ('<a:WindChime:954>', PILL),
+    ('<:windchime:955>', PILL), ('<:egg:956>', PILL),
+    ('<:eggdance:957>', PILL), ('<:reversewindchime:958>', None),
+    ('<:reverseeggplant:959>', None), ('<:beggar:960>', STAR),
+    ('💉', PILL), ('<:syringe:961>', PILL), ('<a:SyringeDance:962>', PILL),
+    ('<:reverse_syringe:963>', None),
+    ('<:fuck:970>', PILL), ('<:holyfuck:971>', PILL),
+    ('<a:greenholyfuck:972>', PILL), ('<:HolyFuck:973>', PILL),
+    ('<:reverse_fuck:974>', None),
 ])
 def test_generic_name_cues(emoji, expected):
     assert fallback_board(emoji) == expected
@@ -79,7 +91,11 @@ def test_mixed_header_discovered_on_first_event_and_updated_in_place(board):
     assert db.get_starboard_message_v1(MESSAGE, STAR).star_count == 5
 
 
-@pytest.mark.parametrize('emoji', ['💀', '🇻🇳', '<:flagth:922>', '<:lying:930>', '🤥'])
+@pytest.mark.parametrize('emoji', [
+    '💀', '🇻🇳', '<:flagth:922>', '<:lying:930>', '🤥', '🍆',
+    '🎐', '<:wind_chime:953>', '🥚', '<:eggdance:957>', '💉', '<:syringe:961>',
+    '<:fuck:970>', '<:holyfuck:971>',
+])
 def test_pill_fallback_needs_four_and_posts_to_pillboard(board, emoji):
     h, db = board
     h.react(emoji, [1, 2, 3])
@@ -193,11 +209,11 @@ def test_removals_and_restart_keep_separate_counts(board):
     h.restart()
     h.react(GASP, [1, 2])
     asyncio.run(h.remove(GASP, 3))
-    assert h.channels[STAR_CHANNEL].sent[0].content == h.message.jump_url
+    assert h.channels[STAR_CHANNEL].sent[0].content == f'{GASP} **2** | {h.message.jump_url}'
     assert db.get_starboard_message_v1(MESSAGE, STAR).star_count == 2
     h.react(GASP, [1])
     asyncio.run(h.remove(GASP, 2))
-    assert h.channels[STAR_CHANNEL].sent[0].content == h.message.jump_url
+    assert h.channels[STAR_CHANNEL].sent[0].content == f'{GASP} **1** | {h.message.jump_url}'
 
 
 def test_concurrent_qualifying_emojis_create_one_post(board):

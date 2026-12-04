@@ -50,6 +50,9 @@ class ProxyReactionMixin:
             logger.info(f'Proxy reaction: no source channel stored for '
                         f'original={sb_row.original_msg_id}, skipping')
             return
+        source_channel = await self._resolve_channel(int(sb_row.channel_id))
+        if await self._source_is_blocked(payload.guild_id, sb_row.channel_id, source_channel):
+            return
         cf_common.user_db.add_proxy_reactor(
             sb_row.original_msg_id, raw_emoji, payload.user_id,
             payload.message_id)

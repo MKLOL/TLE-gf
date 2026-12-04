@@ -23,6 +23,17 @@ The features of the bot are split into a number of cogs, each handling their own
 
 ### Starboard fallback reactions
 
+Channels marked NSFW (age-restricted) in Discord, including their threads and
+forum posts, are excluded from both boards. No bot setting is needed. This also
+blocks reactions on an existing board post from publishing its NSFW source to
+another board. Marking a channel NSFW does not delete posts already on a board.
+
+Moderators and admins can run `;starboard disable` in a thread to exclude only
+that thread from every board, including custom emoji boards. In a channel, the
+command excludes the channel and all its current and future threads.
+`;starboard enable` clears the exclusion set in the current location. A parent
+channel exclusion, a separate thread exclusion, or Discord's NSFW setting still applies.
+
 Unconfigured reactions automatically use the configured ⭐ or 💊 board. A local
 heuristic reads custom emoji names or Unicode names: death, mockery, lying, flag and pill
 cues prefer 💊; ambiguous names default to ⭐. `reverse` and `nostar` are negation
@@ -36,13 +47,17 @@ Each fallback emoji must independently reach the destination's configured
 threshold (4 on ⭐ by default, and 4 on the configured 💊 board). Existing aliases
 still pool as before. Two elephants plus two pills cannot qualify together. One post per
 board shows separate counts, such as `⭐ 4 :chocoGasp: 4`, or just
-`:chocoGasp: 4`. Every displayed group, including each fallback emoji, must
-meet the board's configured threshold. Existing posts remain when counts drop;
-groups below threshold disappear from the header. Leaderboard totals count each person once per
+`:chocoGasp: 4`. Each group must first meet the board's configured threshold to
+appear. Once it qualifies on that message, its live count stays visible even
+below threshold or at zero, including across restarts. Other groups that never
+qualified remain hidden. Leaderboard totals count each person once per
 board and message, including reactions made on the board post itself.
 
 Migration 1.67.0 raises existing ⭐ boards set to 3 to 4 on startup; other
 configured thresholds and existing posts are preserved.
+Migration 1.68.0 adds per-message qualification history. Existing single-family
+posts retain their main count; mixed legacy posts can only recover groups that
+still meet threshold, because older versions did not store past crossings.
 
 ## Installation
 > If you want to run the bot inside a docker container follow these [instructions](/Docker.md)
