@@ -28,6 +28,12 @@ forum posts, are excluded from both boards. No bot setting is needed. This also
 blocks reactions on an existing board post from publishing its NSFW source to
 another board. Marking a channel NSFW does not delete posts already on a board.
 
+Moderators and admins can run `;starboard disable` in a thread to exclude only
+that thread from every board, including custom emoji boards. In a channel, the
+command excludes the channel and all its current and future threads.
+`;starboard enable` clears the exclusion set in the current location. A parent
+channel exclusion, a separate thread exclusion, or Discord's NSFW setting still applies.
+
 Unconfigured reactions automatically use the configured ⭐ or 💊 board. A local
 heuristic reads custom emoji names or Unicode names: death, mockery, lying, flag and pill
 cues prefer 💊; ambiguous names default to ⭐. `reverse` and `nostar` are negation

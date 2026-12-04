@@ -24,6 +24,23 @@ class ImplMixin:
 
     # --- Admin config command impls ---
 
+    async def _set_board_exclusion(self, ctx, *, disabled):
+        db = cf_common.user_db
+        channel_id = ctx.channel.id
+        parent_id = getattr(ctx.channel, 'parent_id', None)
+        db.set_starboard_source_disabled(ctx.guild.id, channel_id, disabled)
+        scope = (f'this thread (<#{channel_id}>)' if parent_id is not None
+                 else f'<#{channel_id}> and its threads')
+        if disabled:
+            reply = f'Messages from {scope} are excluded from all boards.'
+        else:
+            reply = f'Cleared the board exclusion set in <#{channel_id}>.'
+            if parent_id is None:
+                reply += ' Separately excluded threads still have their own rules.'
+            elif db.is_starboard_source_disabled(ctx.guild.id, parent_id):
+                reply += f' This thread is still excluded by its parent <#{parent_id}>.'
+        await ctx.send(embed=discord_common.embed_success(reply))
+
     async def _impl_add(self, ctx, emoji, threshold, color):
         if threshold is None:
             threshold = 4 if emoji == constants._DEFAULT_STAR else 3
@@ -174,6 +191,8 @@ class ImplMixin:
         channel = self.bot.get_channel(channel_id)
         if channel is None:
             raise StarboardCogError(f'Channel `{channel_id}` not found in bot cache.')
+        if await self._source_is_blocked(ctx.guild.id, channel_id, channel):
+            raise StarboardCogError('Messages from this source are excluded from all boards.')
 
         try:
             message = await channel.fetch_message(message_id)
