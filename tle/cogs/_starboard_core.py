@@ -52,6 +52,21 @@ class CoreMixin(ReactionGroupsMixin, RankingMixin):
             return ch
         return await self.bot.fetch_channel(channel_id)
 
+    async def _source_is_nsfw(self, channel):
+        """Threads inherit the parent's restriction, even on cache misses."""
+        if channel is None:
+            return True
+        if getattr(channel, 'nsfw', False):
+            return True
+        parent_id = getattr(channel, 'parent_id', None)
+        if parent_id is None:
+            return False
+        parent = getattr(channel, 'parent', None)
+        if parent is None:
+            parent = await self._resolve_channel(parent_id)
+        # If the parent cannot be resolved, do not publish its thread content.
+        return parent is None or getattr(parent, 'nsfw', False)
+
     @staticmethod
     def _user_default_emoji(guild_id, user_id):
         """Per-user default emoji for ``;starboard`` leaderboard commands.
@@ -170,6 +185,8 @@ class CoreMixin(ReactionGroupsMixin, RankingMixin):
                 except discord.NotFound:
                     logger.warning(f'Reaction remove: channel {source_channel_id} not found')
                     return
+                if await self._source_is_nsfw(channel):
+                    return
                 message = await channel.fetch_message(original_msg_id)
                 _, count = cf_common.user_db.get_starboard_reaction_counts(
                     guild_id, original_msg_id, main_emoji)
@@ -250,16 +267,15 @@ class CoreMixin(ReactionGroupsMixin, RankingMixin):
         if sb_channel is None:
             return
         try:
+            if not sb_entry.channel_id:
+                return
+            source_ch = await self._resolve_channel(int(sb_entry.channel_id))
+            if await self._source_is_nsfw(source_ch):
+                return
             sb_msg = await sb_channel.fetch_message(int(sb_entry.starboard_msg_id))
 
             if FULL_RE_RENDER or self._is_old_format(sb_msg):
                 if original_message is None:
-                    if not sb_entry.channel_id:
-                        return
-                    try:
-                        source_ch = await self._resolve_channel(int(sb_entry.channel_id))
-                    except discord.NotFound:
-                        return
                     original_message = await source_ch.fetch_message(int(original_msg_id))
                 forward_snapshot = await resolve_forward_snapshot(
                     original_message, self._resolve_channel)
@@ -305,6 +321,8 @@ class CoreMixin(ReactionGroupsMixin, RankingMixin):
             channel = await self._resolve_channel(payload.channel_id)
         except discord.NotFound:
             raise StarboardCogError(f'Source channel {payload.channel_id} not found')
+        if await self._source_is_nsfw(channel):
+            return
         message = await channel.fetch_message(payload.message_id)
 
         forward_snapshot = await resolve_forward_snapshot(

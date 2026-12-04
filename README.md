@@ -23,6 +23,11 @@ The features of the bot are split into a number of cogs, each handling their own
 
 ### Starboard fallback reactions
 
+Channels marked NSFW (age-restricted) in Discord, including their threads and
+forum posts, are excluded from both boards. No bot setting is needed. This also
+blocks reactions on an existing board post from publishing its NSFW source to
+another board. Marking a channel NSFW does not delete posts already on a board.
+
 Unconfigured reactions automatically use the configured ⭐ or 💊 board. A local
 heuristic reads custom emoji names or Unicode names: death, mockery, lying, flag and pill
 cues prefer 💊; ambiguous names default to ⭐. `reverse` and `nostar` are negation
