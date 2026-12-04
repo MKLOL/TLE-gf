@@ -4,7 +4,7 @@ import asyncio
 import pytest
 
 from tests.starboard_fallback_utils import (
-    board, GASP, ELEPHANT, MESSAGE, STAR_CHANNEL, PILL_CHANNEL,
+    board, GASP, ELEPHANT, MESSAGE, SOURCE, STAR_CHANNEL, PILL_CHANNEL,
 )
 from tests.starboard_test_utils import GUILD_A, _FakeAttachment
 from tle.util.starboard_routing import STAR, PILL
@@ -80,6 +80,30 @@ def test_existing_post_keeps_its_count_below_threshold(
     h.react(STAR, [1, 2, 3])
     asyncio.run(h.add(STAR, 3))
     assert post.content == f'{STAR} **3** | {h.message.jump_url}'
+
+
+@pytest.mark.parametrize('emoji,board_channel', [(STAR, STAR_CHANNEL), (PILL, PILL_CHANNEL)])
+@pytest.mark.parametrize('new_count', [3, 5])
+def test_original_reaction_repairs_legacy_post(board, emoji, board_channel, new_count):
+    h, db = board
+    h.react(emoji, [1, 2, 3, 4])
+    asyncio.run(h.add(emoji, 4))
+    post = h.channels[board_channel].sent[0]
+    # Older tracked posts had no source channel ID.
+    db.conn.execute('UPDATE starboard_message_v1 SET channel_id = NULL '
+                    'WHERE original_msg_id = ? AND emoji = ?', (str(MESSAGE), emoji))
+    db.conn.commit()
+
+    h.react(emoji, range(1, new_count + 1))
+    if new_count == 3:
+        asyncio.run(h.remove(emoji, 4))
+    else:
+        asyncio.run(h.add(emoji, 5))
+
+    assert post.content == f'{emoji} **{new_count}** | {h.message.jump_url}'
+    row = db.get_starboard_message_v1(MESSAGE, emoji)
+    assert row.star_count == new_count
+    assert row.channel_id == str(SOURCE)
 
 
 def test_video_keeps_author_and_count_after_dropping_below_threshold(board):

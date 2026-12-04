@@ -191,7 +191,8 @@ class CoreMixin(ReactionGroupsMixin, RankingMixin):
                 _, count = cf_common.user_db.get_starboard_reaction_counts(
                     guild_id, original_msg_id, main_emoji)
                 cf_common.user_db.update_starboard_author_and_count(
-                    original_msg_id, main_emoji, str(message.author.id), count
+                    original_msg_id, main_emoji, str(message.author.id), count,
+                    channel_id=source_channel_id,
                 )
                 logger.info(f'Updated star count for msg={original_msg_id} emoji={main_emoji} '
                             f'author={message.author.id} new_count={count}')
@@ -344,7 +345,8 @@ class CoreMixin(ReactionGroupsMixin, RankingMixin):
             already_exists = cf_common.user_db.check_exists_starboard_message_v1(message.id, emoji_str)
             if already_exists:
                 cf_common.user_db.update_starboard_author_and_count(
-                    message.id, emoji_str, str(message.author.id), reaction_count)
+                    message.id, emoji_str, str(message.author.id), reaction_count,
+                    channel_id=payload.channel_id)
                 await self._update_starboard_message(
                     payload.guild_id, message.id, emoji_str, reaction_count,
                     original_message=message)
