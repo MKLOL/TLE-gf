@@ -12,7 +12,7 @@ from tle.cogs._minigame_helpers import (
     MinigameCogError, ChannelOrThread, CaseInsensitiveMember, queens_mod_only,
     _safe_member_name,
 )
-from tle.cogs._minigame_queens_filters import _split_queens_improved_filter, _split_nife_flag
+from tle.cogs._minigame_queens_filters import _split_queens_improved_filter
 from tle.cogs._minigame_queens_cog import _queens_current_puzzle_date
 
 logger = __import__('logging').getLogger(__name__)
@@ -175,7 +175,7 @@ class QueensCmdsMixin:
         await self._cmd_queens_stats(ctx, QUEENS_GAME, *args)
 
     @queens.group(name='results', brief='Show Queens date or current weekly results',
-                  usage='[date|number | +weekly [+days=N]] [+unrated] [+nife] [+beta] [+exclude=…] [+include=…] [+dow=mon,wed|weekday|weekend] [d>=date] [d<date]',
+                  usage='[date|number | +weekly [+days=N]] [+unrated] [+beta] [+exclude=…] [+include=…] [+dow=mon,wed|weekday|weekend] [d>=date] [d<date]',
                   invoke_without_command=True)
     async def queens_results(self, ctx, *args):
         await self._cmd_queens_results(
@@ -291,12 +291,11 @@ class QueensCmdsMixin:
         await self._cmd_reparse(ctx, QUEENS_GAME)
 
     @queens.group(name='ratings', brief='Show Queens rating leaderboard',
-                  usage='[+nife] [+weekly] [+beta] [+exclude=…] [+include=…] [+dow=mon,wed|weekday|weekend] [d>=date] [d<date]',
+                  usage='[+weekly] [+beta] [+exclude=…] [+include=…] [+dow=mon,wed|weekday|weekend] [d>=date] [d<date]',
                   invoke_without_command=True)
     async def queens_ratings(self, ctx, *args):
         self._require_enabled(ctx.guild.id, QUEENS_GAME)
         self._reject_weekly_rating_results_args(args, QUEENS_GAME)
-        args, nife = _split_nife_flag(args)
         weekly = '+weekly' in args
         args = tuple(arg for arg in args if arg != '+weekly')
         args, improved = _split_queens_improved_filter(args)
@@ -305,20 +304,19 @@ class QueensCmdsMixin:
             await self._extract_queens_rating_filters(ctx, QUEENS_GAME, args))
         if remaining:
             raise MinigameCogError(
-                'Usage: `;queens ratings [+nife] [+weekly] [+beta] '
+                'Usage: `;queens ratings [+weekly] [+beta] '
                 '[+exclude=…] [+include=…] '
                 '[+dow=mon,wed|weekday|weekend] [d>=date] [d<date]`.')
         await self._cmd_queens_ratings(
             ctx, QUEENS_GAME, excluded_ids=excluded_ids, included_ids=included_ids,
             weekdays=weekdays, date_bounds=date_bounds, improved=improved,
-            weekly=weekly, **({"nife": True} if nife else {}))
+            weekly=weekly)
 
     @queens.group(name='rating',
                   brief='Show Queens rating graph',
-                  usage='[@user1 @user2 ...] [+decay] [+nife] [+beta] [+exclude=…] [+include=…] [+dow=mon,wed|weekday|weekend] [d>=date] [d<date] [+recalculate]',
+                  usage='[@user1 @user2 ...] [+decay] [+beta] [+exclude=…] [+include=…] [+dow=mon,wed|weekday|weekend] [d>=date] [d<date] [+recalculate]',
                   invoke_without_command=True)
     async def queens_rating(self, ctx, *args):
-        args, nife = _split_nife_flag(args)
         args, improved = _split_queens_improved_filter(args)
         (members, include_decay, excluded_ids, included_ids, weekdays,
          date_bounds, recalculate) = await self._parse_queens_rating_args(
@@ -327,15 +325,13 @@ class QueensCmdsMixin:
             ctx, QUEENS_GAME, members, include_decay=include_decay,
             excluded_ids=excluded_ids, included_ids=included_ids,
             weekdays=weekdays, date_bounds=date_bounds,
-            recalculate=recalculate, improved=improved,
-            **({"nife": True} if nife else {}))
+            recalculate=recalculate, improved=improved)
 
     @queens_rating.command(name='debug',
                            brief='(Mod) Rating graph for any rated user',
-                           usage='@user1 [@user2 ...] [+decay] [+nife] [+beta] [+exclude=…] [+include=…] [+dow=mon,wed|weekday|weekend] [d>=date] [d<date] [+recalculate]')
+                           usage='@user1 [@user2 ...] [+decay] [+beta] [+exclude=…] [+include=…] [+dow=mon,wed|weekday|weekend] [d>=date] [d<date] [+recalculate]')
     @queens_mod_only()
     async def queens_rating_debug(self, ctx, *args):
-        args, nife = _split_nife_flag(args)
         args, improved = _split_queens_improved_filter(args)
         (members, include_decay, excluded_ids, included_ids, weekdays,
          date_bounds, recalculate) = (
@@ -346,15 +342,13 @@ class QueensCmdsMixin:
             include_decay=include_decay,
             excluded_ids=excluded_ids, included_ids=included_ids,
             weekdays=weekdays, date_bounds=date_bounds,
-            recalculate=recalculate, improved=improved,
-            **({"nife": True} if nife else {}))
+            recalculate=recalculate, improved=improved)
 
     @queens.group(name='performance', aliases=['perf'],
                   brief='Show Queens performance graph',
-                  usage='[@user1 @user2 ...] [+nife] [+beta] [+exclude=…] [+include=…] [+dow=mon,wed|weekday|weekend] [d>=date] [d<date]',
+                  usage='[@user1 @user2 ...] [+beta] [+exclude=…] [+include=…] [+dow=mon,wed|weekday|weekend] [d>=date] [d<date]',
                   invoke_without_command=True)
     async def queens_performance(self, ctx, *args):
-        args, nife = _split_nife_flag(args)
         args, improved = _split_queens_improved_filter(args)
         (members, _include_decay, excluded_ids, included_ids, weekdays,
          date_bounds, _recalculate) = (
@@ -362,15 +356,13 @@ class QueensCmdsMixin:
         await self._cmd_queens_performance(
             ctx, QUEENS_GAME, members,
             excluded_ids=excluded_ids, included_ids=included_ids,
-            weekdays=weekdays, date_bounds=date_bounds, improved=improved,
-            **({"nife": True} if nife else {}))
+            weekdays=weekdays, date_bounds=date_bounds, improved=improved)
 
     @queens_performance.command(name='debug',
                                 brief='(Mod) Performance graph for any rated user',
-                                usage='@user1 [@user2 ...] [+nife] [+beta] [+exclude=…] [+include=…] [+dow=mon,wed|weekday|weekend] [d>=date] [d<date]')
+                                usage='@user1 [@user2 ...] [+beta] [+exclude=…] [+include=…] [+dow=mon,wed|weekday|weekend] [d>=date] [d<date]')
     @queens_mod_only()
     async def queens_performance_debug(self, ctx, *args):
-        args, nife = _split_nife_flag(args)
         args, improved = _split_queens_improved_filter(args)
         (members, _include_decay, excluded_ids, included_ids, weekdays,
          date_bounds, _recalculate) = (
@@ -379,8 +371,7 @@ class QueensCmdsMixin:
         await self._cmd_queens_performance(
             ctx, QUEENS_GAME, members, require_registered=False,
             excluded_ids=excluded_ids, included_ids=included_ids,
-            weekdays=weekdays, date_bounds=date_bounds, improved=improved,
-            **({"nife": True} if nife else {}))
+            weekdays=weekdays, date_bounds=date_bounds, improved=improved)
 
     @queens.group(name='history',
                   brief='Paginated Queens rating delta log',
@@ -425,11 +416,10 @@ class QueensCmdsMixin:
 
     @queens_ratings.command(name='debug', aliases=['all'],
                             brief='(Mod) Leaderboard including unregistered rated users',
-                            usage='[+nife] [+weekly] [+beta] [+exclude=…] [+include=…] [+dow=mon,wed|weekday|weekend] [d>=date] [d<date]')
+                            usage='[+weekly] [+beta] [+exclude=…] [+include=…] [+dow=mon,wed|weekday|weekend] [d>=date] [d<date]')
     @queens_mod_only()
     async def queens_ratings_debug(self, ctx, *args):
         self._reject_weekly_rating_results_args(args, QUEENS_GAME, show_all=True)
-        args, nife = _split_nife_flag(args)
         weekly = '+weekly' in args
         args = tuple(arg for arg in args if arg != '+weekly')
         args, improved = _split_queens_improved_filter(args)
@@ -438,11 +428,11 @@ class QueensCmdsMixin:
             await self._extract_queens_rating_filters(ctx, QUEENS_GAME, args))
         if remaining:
             raise MinigameCogError(
-                'Usage: `;queens ratings debug [+nife] [+weekly] [+beta] '
+                'Usage: `;queens ratings debug [+weekly] [+beta] '
                 '[+exclude=…] [+include=…] '
                 '[+dow=mon,wed|weekday|weekend] [d>=date] [d<date]`.')
         await self._cmd_queens_ratings(
             ctx, QUEENS_GAME, show_all=True,
             excluded_ids=excluded_ids, included_ids=included_ids,
             weekdays=weekdays, date_bounds=date_bounds, improved=improved,
-            weekly=weekly, **({"nife": True} if nife else {}))
+            weekly=weekly)

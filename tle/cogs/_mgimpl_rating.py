@@ -116,19 +116,16 @@ class ImplRatingMixin:
 
     def _filtered_minigame_result_rows(self, guild_id, game, *,
                                        excluded_ids=None, included_ids=None,
-                                       weekdays=None, date_bounds=None, replay_rows=None):
+                                       weekdays=None, date_bounds=None):
         """Merged result rows with every read-side filter applied.
 
         Weekday and date-bounds filters are game-agnostic (no-ops when None);
         the registered-players-only cut is Queens-specific (Akari shadow-rates
         everyone, Queens rates only linked players).
         """
-        if replay_rows is not None:
-            rows = replay_rows
-        else:
-            self._sync_minigame_results_for_read(guild_id, game)
-            rows = cf_common.user_db.get_minigame_results_for_guild(
-                guild_id, game.name)
+        self._sync_minigame_results_for_read(guild_id, game)
+        rows = cf_common.user_db.get_minigame_results_for_guild(
+            guild_id, game.name)
         rows = self._filter_minigame_banned_rows(guild_id, game, rows)
         if game.linkedin_identity:
             rows = self._filter_queens_registered_result_rows(
@@ -161,11 +158,11 @@ class ImplRatingMixin:
     def _minigame_rating_rows(self, guild_id, game, *, excluded_ids=None,
                               included_ids=None, weekdays=None,
                               date_bounds=None, extra_compute_kwargs=None,
-                              improved=False, replay_rows=None):
+                              improved=False):
         rows = self._filtered_minigame_result_rows(
             guild_id, game, excluded_ids=excluded_ids,
             included_ids=included_ids, weekdays=weekdays,
-            date_bounds=date_bounds, replay_rows=replay_rows)
+            date_bounds=date_bounds)
         states = self._minigame_rating_engine(game, improved)(
             rows, **self._minigame_compute_kwargs(
                 game, extra_compute_kwargs, improved=improved))
@@ -178,11 +175,11 @@ class ImplRatingMixin:
                             include_decay=False, excluded_ids=None,
                             included_ids=None, weekdays=None,
                             date_bounds=None, extra_compute_kwargs=None,
-                            improved=False, replay_rows=None):
+                            improved=False):
         rows = self._filtered_minigame_result_rows(
             guild_id, game, excluded_ids=excluded_ids,
             included_ids=included_ids, weekdays=weekdays,
-            date_bounds=date_bounds, replay_rows=replay_rows)
+            date_bounds=date_bounds)
         histories = {}
         states = self._minigame_rating_engine(game, improved)(
             rows, histories=histories,
@@ -209,11 +206,11 @@ class ImplRatingMixin:
                                      excluded_ids=None, included_ids=None,
                                      weekdays=None, date_bounds=None,
                                      extra_compute_kwargs=None,
-                                     improved=False, replay_rows=None):
+                                     improved=False):
         rows = self._filtered_minigame_result_rows(
             guild_id, game, excluded_ids=excluded_ids,
             included_ids=included_ids, weekdays=weekdays,
-            date_bounds=date_bounds, replay_rows=replay_rows)
+            date_bounds=date_bounds)
         histories = {}
         compute_kwargs = self._minigame_compute_kwargs(
             game, extra_compute_kwargs, improved=improved)

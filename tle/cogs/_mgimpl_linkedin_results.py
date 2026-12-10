@@ -4,7 +4,7 @@ from tle.util import codeforces_common as cf_common
 from tle.util.akari_weekly import annotate_weekly_standings, parse_weekly_results_args
 from tle.cogs._minigame_helpers import MinigameCogError
 from tle.cogs._minigame_queens_cog import _queens_current_puzzle_date
-from tle.cogs._minigame_queens_filters import _split_queens_improved_filter, _split_nife_flag
+from tle.cogs._minigame_queens_filters import _split_queens_improved_filter
 
 
 class ImplLinkedInResultsMixin:
@@ -18,7 +18,6 @@ class ImplLinkedInResultsMixin:
 
     async def _cmd_queens_results(
             self, ctx, game, args, *, show_all=False, default_date=None):
-        args, nife = _split_nife_flag(args)
         show_unrated = any(
             str(arg).strip().casefold() == '+unrated' for arg in args)
         args = tuple(arg for arg in args
@@ -35,9 +34,9 @@ class ImplLinkedInResultsMixin:
                 raise MinigameCogError(
                     '`+weekly` shows the current week and cannot be combined '
                     'with a puzzle/date selector.')
-            if improved or show_unrated or nife:
+            if improved or show_unrated:
                 raise MinigameCogError(
-                    '`+weekly` cannot be combined with `+beta`, `+unrated`, or `+nife`.')
+                    '`+weekly` cannot be combined with `+beta` or `+unrated`.')
             return await self._cmd_queens_current_week_results(
                 ctx, game, excluded_ids=excluded_ids, included_ids=included_ids,
                 weekdays=weekdays, date_bounds=date_bounds,
@@ -46,15 +45,13 @@ class ImplLinkedInResultsMixin:
             debug = ' debug' if show_all else ''
             raise MinigameCogError(
                 f'Usage: `;{game.name} results{debug} '
-                '[date|number | +weekly [+days=N]] [+unrated] [+nife] [+beta] '
+                '[date|number | +weekly [+days=N]] [+unrated] [+beta] '
                 '[+exclude=…] [+include=…] [+dow=…] [d>=date] [d<date]`.')
         date_arg = (remaining[0] if remaining
                     else (default_date or _queens_current_puzzle_date()).isoformat())
         kwargs = dict(
             excluded_ids=excluded_ids, included_ids=included_ids,
             weekdays=weekdays, date_bounds=date_bounds, improved=improved)
-        if nife:
-            kwargs['nife'] = True
         if show_all:
             kwargs['show_all'] = True
         else:

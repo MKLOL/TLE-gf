@@ -116,20 +116,6 @@ def _split_queens_recalculate_filter(args):
     return remaining, recalculate
 
 
-def _split_nife_flag(args):
-    remaining = []
-    nife = False
-    for arg in args:
-        flag = str(arg).strip().casefold()
-        if flag == '+all':
-            raise MinigameCogError('The `+all` ratings option has been removed.')
-        if flag == '+nife':
-            nife = True
-        else:
-            remaining.append(arg)
-    return remaining, nife
-
-
 def _split_queens_improved_filter(args):
     """Remove every ``+beta`` flag and report whether one was present."""
     remaining = []

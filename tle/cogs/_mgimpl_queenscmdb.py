@@ -14,7 +14,6 @@ from tle.util.akari_rating import rank_for_rating
 from tle.cogs._minigame_common import (
     format_duration, normalize_puzzle_date, parse_date_args,
 )
-from tle.cogs._minigame_linkedin_nife import nife_results
 from tle.cogs._minigame_helpers import (
     MinigameCogError, _mg, _format_minigame_history_line, game_ranks,
 )
@@ -41,26 +40,24 @@ class ImplQueensCmdBMixin:
                                       require_registered=True,
                                       excluded_ids=None, included_ids=None,
                                       weekdays=None, date_bounds=None,
-                                      improved=False, nife=False):
+                                      improved=False):
         self._require_enabled(ctx.guild.id, game)
-        if not improved and not nife:
+        if not improved:
             self._recompute_minigame_ratings(ctx.guild.id, game)
         if require_registered:
             for member in members:
                 self._require_queens_registered_member(
                     ctx.guild.id, game, member)
 
-        replay = {"replay_rows": nife_results(ctx.guild, game)} if nife else {}
         filtered = bool(
-            nife or improved or excluded_ids or included_ids or weekdays is not None)
+            improved or excluded_ids or included_ids or weekdays is not None)
         per_member = []
         for member in members:
             if filtered:
                 row, history = self._minigame_user_data(
                     ctx.guild.id, game, member.id,
                     excluded_ids=excluded_ids, included_ids=included_ids,
-                    weekdays=weekdays, improved=improved,
-                    **replay)
+                    weekdays=weekdays, improved=improved)
             else:
                 row = cf_common.user_db.get_minigame_rating(
                     ctx.guild.id, game.name, member.id)
@@ -126,8 +123,6 @@ class ImplQueensCmdBMixin:
                 color=top_rank.color_embed,
             )
 
-        if nife:
-            embed.title += ' +nife (hypothetical)'
         discord_common.attach_image(embed, discord_file)
         await ctx.send(embed=embed, file=discord_file)
 
@@ -323,28 +318,22 @@ class ImplQueensCmdBMixin:
                                      show_all=False, excluded_ids=None,
                                      included_ids=None, weekdays=None,
                                      date_bounds=None, improved=False,
-                                     show_unrated=False, nife=False):
+                                     show_unrated=False):
         self._require_enabled(ctx.guild.id, game)
-        if not nife:
-            self._sync_queens_materialized_results(
-                ctx.guild.id, game, migrate_legacy=False)
+        self._sync_queens_materialized_results(
+            ctx.guild.id, game, migrate_legacy=False)
         puzzle_date = _parse_linkedin_date_or_number(game, date_arg)
         puzzle_number = game.linkedin.number_for_date(puzzle_date)
-        replay = {"replay_rows": nife_results(ctx.guild, game)} if nife else {}
-        if nife:
-            rows = [row for row in self._filtered_minigame_result_rows(
-                ctx.guild.id, game, **replay)
-                if normalize_puzzle_date(row.puzzle_date) == puzzle_date]
-        else:
-            day_start = dt.datetime.combine(puzzle_date, dt.time.min).timestamp()
-            day_end = dt.datetime.combine(
-                puzzle_date + dt.timedelta(days=1), dt.time.min).timestamp()
-            rows = cf_common.user_db.get_minigame_results_for_guild(
-                ctx.guild.id, game.name, dlo=day_start, dhi=day_end)
-            rows = self._filter_minigame_banned_rows(ctx.guild.id, game, rows)
+        day_start = dt.datetime.combine(puzzle_date, dt.time.min).timestamp()
+        day_end = dt.datetime.combine(
+            puzzle_date + dt.timedelta(days=1), dt.time.min).timestamp()
+        rows = cf_common.user_db.get_minigame_results_for_guild(
+            ctx.guild.id, game.name, dlo=day_start, dhi=day_end)
+        rows = self._filter_minigame_banned_rows(
+            ctx.guild.id, game, rows)
         links_by_user = self._queens_links_by_user(ctx.guild.id, game)
         unrated_rows = []
-        if show_unrated and not nife:
+        if show_unrated:
             links_by_name = {
                 link.normalized_name: link
                 for link in links_by_user.values()
@@ -375,8 +364,7 @@ class ImplQueensCmdBMixin:
                 ctx.guild.id, game, next(iter(puzzle_numbers)),
                 excluded_ids=excluded_ids, included_ids=included_ids,
                 weekdays=weekdays, date_bounds=date_bounds,
-                improved=improved,
-                **replay)
+                improved=improved)
             registrants = (
                 set(puzzle_info.keys())
                 if show_all
@@ -386,7 +374,7 @@ class ImplQueensCmdBMixin:
             ctx.guild, rows,
             f'{game.display_name} #{puzzle_number} '
             f'{puzzle_date.isoformat()} Results'
-            f'{" +nife (hypothetical)" if nife else " + Unrated" if show_unrated else ""}'
+            f'{" + Unrated" if show_unrated else ""}'
             f'{_queens_improved_title_suffix(improved)}'
             f'{_queens_filter_suffix(weekdays=weekdays, date_bounds=date_bounds)}',
             puzzle_info=puzzle_info,

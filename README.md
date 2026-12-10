@@ -216,13 +216,3 @@ ratings. Both `/queens results` and `/tango results` offer `weekly` and
 GuessThe.Game keeps its pairwise results format and supports the same filter
 with `;gg results @user1 @user2 +weekly +days=3`.
 `+current` is no longer supported; use `results +weekly` for live results.
-
-Anyone can use `+nife` in Queens or Tango to replay daily ratings with
-**nifeshe**’s linked unrated scores included. Everyone else contributes their
-normally rated scores. The bot matches the Discord username in the current
-server. The replay is hypothetical and leaves official ratings and opt-outs intact.
-
-Use `;queens ratings +nife`, `;queens results [date|number] +nife`,
-`;queens rating [@user] +nife`, or `;queens perf [@user] +nife` (also available
-under `;tango`). The equivalent slash option is `nife`. Player, date and weekday
-filters and `+beta` work with this daily replay. Weekly ratings are separate.

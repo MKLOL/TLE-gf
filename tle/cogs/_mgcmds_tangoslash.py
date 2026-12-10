@@ -208,7 +208,6 @@ class TangoSlashMixin:
 
     @tango_slash.command(name='results', description='Show Tango date or current weekly results')
     @app_commands.describe(
-        nife='Include nifeshe’s unrated scores in the hypothetical replay',
         date='Date or puzzle number (defaults to today)',
         weekly='Show this week\'s in-progress standings',
         first_days='Show only the first N days of the current week (1-7)',
@@ -224,14 +223,12 @@ class TangoSlashMixin:
         weekdays: Optional[str] = None,
         date_filter: Optional[str] = None,
         beta: bool = False,
-        nife: bool = False,
         unrated: bool = False,
     ):
         await interaction.response.defer()
         args = [date] if date else []
         args += self._slash_queens_weekday_args(weekdays)
         args += str(date_filter or '').split()
-        args += ['+nife'] if nife else []
         args += ['+beta'] if beta else []
         args += ['+unrated'] if unrated else []
         args += ['+weekly'] if weekly else []
@@ -245,7 +242,6 @@ class TangoSlashMixin:
 
     @tango_slash.command(name='ratings', description='Show Tango rating leaderboard')
     @app_commands.describe(
-        nife='Include nifeshe’s unrated scores in the hypothetical replay',
         weekly='Show ratings from completed weekly contests',
         weekdays='Tango days: mon,wed, weekday, or weekend',
         date_filter='Rating date filter, e.g. d>=01062026 d<08062026',
@@ -256,7 +252,6 @@ class TangoSlashMixin:
         weekdays: Optional[str] = None,
         date_filter: Optional[str] = None,
         beta: bool = False,
-        nife: bool = False,
     ):
         await interaction.response.defer()
         try:
@@ -264,8 +259,7 @@ class TangoSlashMixin:
                 _SlashCtx(interaction), TANGO_GAME,
                 weekdays=self._slash_queens_weekdays(weekdays),
                 date_bounds=self._slash_queens_date_bounds(date_filter),
-                improved=beta, weekly=weekly,
-                **({"nife": True} if nife else {}))
+                improved=beta, weekly=weekly)
         except Exception as _slash_exc:
             await self._slash_handle_error(interaction, _slash_exc)
 
@@ -276,8 +270,7 @@ class TangoSlashMixin:
         date_filter='Rating date filter, e.g. d>=01062026 d<08062026',
         recalculate='Recalculate ratings from the filtered result set',
         decay='Show inactivity days on the graph',
-        beta='Use the beta testing rating system',
-        nife='Include nifeshe’s unrated scores in the hypothetical replay')
+        beta='Use the beta testing rating system')
     async def slash_tango_rating(
         self, interaction: discord.Interaction,
         member: Optional[discord.Member] = None,
@@ -286,7 +279,6 @@ class TangoSlashMixin:
         recalculate: Optional[bool] = False,
         decay: bool = False,
         beta: bool = False,
-        nife: bool = False,
     ):
         await interaction.response.defer()
         target = member or interaction.user
@@ -296,8 +288,7 @@ class TangoSlashMixin:
                 include_decay=bool(decay),
                 weekdays=self._slash_queens_weekdays(weekdays),
                 date_bounds=self._slash_queens_date_bounds(date_filter),
-                recalculate=bool(recalculate), improved=beta,
-                **({"nife": True} if nife else {}))
+                recalculate=bool(recalculate), improved=beta)
         except Exception as _slash_exc:
             await self._slash_handle_error(interaction, _slash_exc)
 
@@ -306,15 +297,13 @@ class TangoSlashMixin:
         member='Player (defaults to you)',
         weekdays='Tango days: mon,wed, weekday, or weekend',
         date_filter='Rating date filter, e.g. d>=01062026 d<08062026',
-        beta='Use the beta testing rating system',
-        nife='Include nifeshe’s unrated scores in the hypothetical replay')
+        beta='Use the beta testing rating system')
     async def slash_tango_performance(
         self, interaction: discord.Interaction,
         member: Optional[discord.Member] = None,
         weekdays: Optional[str] = None,
         date_filter: Optional[str] = None,
         beta: bool = False,
-        nife: bool = False,
     ):
         await interaction.response.defer()
         target = member or interaction.user
@@ -323,8 +312,7 @@ class TangoSlashMixin:
                 _SlashCtx(interaction), TANGO_GAME, [target],
                 weekdays=self._slash_queens_weekdays(weekdays),
                 date_bounds=self._slash_queens_date_bounds(date_filter),
-                improved=beta,
-                **({"nife": True} if nife else {}))
+                improved=beta)
         except Exception as _slash_exc:
             await self._slash_handle_error(interaction, _slash_exc)
 
