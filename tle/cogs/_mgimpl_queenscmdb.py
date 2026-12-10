@@ -40,9 +40,9 @@ class ImplQueensCmdBMixin:
                                       require_registered=True,
                                       excluded_ids=None, included_ids=None,
                                       weekdays=None, date_bounds=None,
-                                      improved=False):
+                                      improved=False, all_results=False):
         self._require_enabled(ctx.guild.id, game)
-        if not improved:
+        if not improved and not all_results:
             self._recompute_minigame_ratings(ctx.guild.id, game)
         if require_registered:
             for member in members:
@@ -50,14 +50,15 @@ class ImplQueensCmdBMixin:
                     ctx.guild.id, game, member)
 
         filtered = bool(
-            improved or excluded_ids or included_ids or weekdays is not None)
+            all_results or improved or excluded_ids or included_ids or weekdays is not None)
         per_member = []
         for member in members:
             if filtered:
                 row, history = self._minigame_user_data(
                     ctx.guild.id, game, member.id,
                     excluded_ids=excluded_ids, included_ids=included_ids,
-                    weekdays=weekdays, improved=improved)
+                    weekdays=weekdays, improved=improved,
+                    **({"all_results": True} if all_results else {}))
             else:
                 row = cf_common.user_db.get_minigame_rating(
                     ctx.guild.id, game.name, member.id)
@@ -123,6 +124,8 @@ class ImplQueensCmdBMixin:
                 color=top_rank.color_embed,
             )
 
+        if all_results:
+            embed.title += ' (all results, hypothetical)'
         discord_common.attach_image(embed, discord_file)
         await ctx.send(embed=embed, file=discord_file)
 
@@ -318,22 +321,27 @@ class ImplQueensCmdBMixin:
                                      show_all=False, excluded_ids=None,
                                      included_ids=None, weekdays=None,
                                      date_bounds=None, improved=False,
-                                     show_unrated=False):
+                                     show_unrated=False, all_results=False):
         self._require_enabled(ctx.guild.id, game)
-        self._sync_queens_materialized_results(
-            ctx.guild.id, game, migrate_legacy=False)
+        if not all_results:
+            self._sync_queens_materialized_results(
+                ctx.guild.id, game, migrate_legacy=False)
         puzzle_date = _parse_linkedin_date_or_number(game, date_arg)
         puzzle_number = game.linkedin.number_for_date(puzzle_date)
-        day_start = dt.datetime.combine(puzzle_date, dt.time.min).timestamp()
-        day_end = dt.datetime.combine(
-            puzzle_date + dt.timedelta(days=1), dt.time.min).timestamp()
-        rows = cf_common.user_db.get_minigame_results_for_guild(
-            ctx.guild.id, game.name, dlo=day_start, dhi=day_end)
-        rows = self._filter_minigame_banned_rows(
-            ctx.guild.id, game, rows)
+        if all_results:
+            rows = [row for row in self._filtered_minigame_result_rows(
+                ctx.guild.id, game, all_results=True)
+                if normalize_puzzle_date(row.puzzle_date) == puzzle_date]
+        else:
+            day_start = dt.datetime.combine(puzzle_date, dt.time.min).timestamp()
+            day_end = dt.datetime.combine(
+                puzzle_date + dt.timedelta(days=1), dt.time.min).timestamp()
+            rows = cf_common.user_db.get_minigame_results_for_guild(
+                ctx.guild.id, game.name, dlo=day_start, dhi=day_end)
+            rows = self._filter_minigame_banned_rows(ctx.guild.id, game, rows)
         links_by_user = self._queens_links_by_user(ctx.guild.id, game)
         unrated_rows = []
-        if show_unrated:
+        if show_unrated and not all_results:
             links_by_name = {
                 link.normalized_name: link
                 for link in links_by_user.values()
@@ -364,7 +372,8 @@ class ImplQueensCmdBMixin:
                 ctx.guild.id, game, next(iter(puzzle_numbers)),
                 excluded_ids=excluded_ids, included_ids=included_ids,
                 weekdays=weekdays, date_bounds=date_bounds,
-                improved=improved)
+                improved=improved,
+                **({"all_results": True} if all_results else {}))
             registrants = (
                 set(puzzle_info.keys())
                 if show_all
@@ -374,7 +383,7 @@ class ImplQueensCmdBMixin:
             ctx.guild, rows,
             f'{game.display_name} #{puzzle_number} '
             f'{puzzle_date.isoformat()} Results'
-            f'{" + Unrated" if show_unrated else ""}'
+            f'{" + All (hypothetical)" if all_results else " + Unrated" if show_unrated else ""}'
             f'{_queens_improved_title_suffix(improved)}'
             f'{_queens_filter_suffix(weekdays=weekdays, date_bounds=date_bounds)}',
             puzzle_info=puzzle_info,
