@@ -56,12 +56,10 @@ def git_history():
         env['LANG'] = 'C'
         env['LC_ALL'] = 'C'
         out = subprocess.Popen(cmd, stdout = subprocess.PIPE, env=env).communicate()[0]
-        return out
+        return out.strip().decode('utf-8', errors='replace')
     try:
-        out = _minimal_ext_cmd(['git', 'rev-parse', '--abbrev-ref', 'HEAD'])
-        branch = out.strip().decode('ascii')
-        out = _minimal_ext_cmd(['git', 'log', '--oneline', '-5'])
-        history = out.strip().decode('ascii')
+        branch = _minimal_ext_cmd(['git', 'rev-parse', '--abbrev-ref', 'HEAD'])
+        history = _minimal_ext_cmd(['git', 'log', '--encoding=UTF-8', '--oneline', '-5'])
         return (
             'Branch:\n' +
             textwrap.indent(branch, '  ') +
