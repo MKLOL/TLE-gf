@@ -1,4 +1,4 @@
-"""Read-only linked-result projection for hypothetical +all ratings."""
+"""Read-only linked-result projection for hypothetical +nife ratings."""
 
 from types import SimpleNamespace
 
@@ -8,7 +8,10 @@ from tle.cogs._minigame_linkedin import linkedin_best_result_sort_key
 from tle.cogs._minigame_queens_cog import _linkedin_result_message_id
 
 
-def all_linked_results(guild_id, game):
+def nife_results(guild, game):
+    guild_id = guild.id
+    nife_id = next((str(member.id) for member in guild.members
+                    if member.name == 'nifeshe'), None)
     db = cf_common.user_db
     links = {str(link.user_id): link for link in
              db.get_minigame_player_links(guild_id, game.link_key)}
@@ -39,6 +42,10 @@ def all_linked_results(guild_id, game):
         if key in sources and sources[key] >= priority:
             continue
         sources[key] = priority
+        if not row.is_rated and str(link.user_id) != nife_id:
+            # A canonical unrated row also supersedes a stale rated copy.
+            rows.pop(key, None)
+            continue
         rows[key] = SimpleNamespace(
             message_id=row.source_message_id or _linkedin_result_message_id(
                 game, guild_id, date, link.user_id),

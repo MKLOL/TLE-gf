@@ -217,12 +217,12 @@ GuessThe.Game keeps its pairwise results format and supports the same filter
 with `;gg results @user1 @user2 +weekly +days=3`.
 `+current` is no longer supported; use `results +weekly` for live results.
 
-Queens and Tango support hypothetical daily ratings with `;queens ratings +all`,
-`;queens results [date|number] +all`, `;queens rating [@user] +all`, and
-`;queens perf [@user] +all` (replace `queens` with `tango`). These
-replay all linked players' results, including opt-outs and manually unrated
-results, without changing official ratings or opt-out settings. Unlinked scores
-are excluded; existing hidden-player and public ban rules still apply. The
-output is labeled hypothetical. `+unrated` remains display-only. `+all` supports
-player/date/weekday filters and `+beta`, but cannot be combined with `+weekly`.
-The corresponding slash commands offer `all_results`.
+Anyone can use `+nife` in Queens or Tango to replay daily ratings with
+**nifeshe**’s linked unrated scores included. Everyone else contributes their
+normally rated scores. The bot matches the Discord username in the current
+server. The replay is hypothetical and leaves official ratings and opt-outs intact.
+
+Use `;queens ratings +nife`, `;queens results [date|number] +nife`,
+`;queens rating [@user] +nife`, or `;queens perf [@user] +nife` (also available
+under `;tango`). The equivalent slash option is `nife`. Player, date and weekday
+filters and `+beta` work with this daily replay. Weekly ratings are separate.
