@@ -18,6 +18,7 @@ The features of the bot are split into a number of cogs, each handling their own
 
 ### Other cogs
 
+- **[LLM tokens](docs/llmtokens.md)** ranks self-reported usage. Send `;llmtokens 500M` with your lifetime count, choose Codex, Claude Code, Gemini or Other, then run `;llmtokens ratings`. [Watch the demo](docs/llmtokens-demo.gif).
 - **Starboard** Commands related to the starboard, which adds messages to a specific channel when enough users react with a ⭐️.
 - **CacheControl** Commands related to data caching.
 
