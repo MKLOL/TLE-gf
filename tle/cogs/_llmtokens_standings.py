@@ -8,10 +8,9 @@ from tle.cogs._minigame_helpers import _safe_member_name
 from tle.cogs._minigame_standings_image import _get_standings_table_image
 from tle.cogs._minigame_tables import _AKARI_IMAGE_FONTS, _AKARI_IMAGE_MAX_ROWS
 from tle.util import ranking
-from tle.util.agent_usage import ReportError
+from tle.util.agent_usage import AGENTS, AGENT_NAMES, ReportError
 
 
-AGENT_NAMES = {'codex': 'Codex', 'claude': 'Claude Code'}
 _BLACK = (27, 35, 40)
 _BLUE = (19, 75, 141)
 _PODIUM = {1: (151, 92, 0), 2: (78, 94, 119), 3: (150, 66, 25)}
@@ -50,10 +49,10 @@ def standings_file(guild, ranked, agent, page):
     label = AGENT_NAMES.get(agent, 'LLM')
     title = f'{label} usage · Lifetime tokens'
     header = ['#', 'Name', 'Total']
-    widths = [56, 282, 146]
+    widths = [56, 250, 146]
     if not agent:
-        header.extend(['Codex', 'Claude'])
-        widths.extend([132, 132])
+        header.extend(name.capitalize() for name in AGENTS)
+        widths.extend([124] * len(AGENTS))
     header.append('Updated')
     widths.append(156)
 
@@ -68,7 +67,7 @@ def standings_file(guild, ranked, agent, page):
             total = f'{row.total:,}'
         cells = [rank, name, total]
         if not agent:
-            cells.extend([compact_tokens(row.codex), compact_tokens(row.claude)])
+            cells.extend(compact_tokens(getattr(row, name)) for name in AGENTS)
         cells.append(row.latest)
         table.append(cells)
         color = _PODIUM.get(rank, _BLACK)

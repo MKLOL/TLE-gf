@@ -5,7 +5,7 @@ def create_agent_usage_schema(conn):
     conn.execute('''CREATE TABLE IF NOT EXISTS agent_usage (
         guild_id TEXT NOT NULL,
         user_id  TEXT NOT NULL,
-        agent    TEXT NOT NULL CHECK (agent IN ('codex', 'claude')),
+        agent    TEXT NOT NULL CHECK (agent IN ('codex', 'claude', 'gemini', 'other')),
         day      TEXT NOT NULL,
         tokens   INTEGER NOT NULL CHECK (tokens > 0),
         PRIMARY KEY (guild_id, user_id, agent)
@@ -35,6 +35,8 @@ class AgentUsageDbMixin:
             SELECT user_id,
                    SUM(CASE WHEN agent = 'codex' THEN tokens ELSE 0 END) AS codex,
                    SUM(CASE WHEN agent = 'claude' THEN tokens ELSE 0 END) AS claude,
+                   SUM(CASE WHEN agent = 'gemini' THEN tokens ELSE 0 END) AS gemini,
+                   SUM(CASE WHEN agent = 'other' THEN tokens ELSE 0 END) AS other,
                    SUM(tokens) AS total, MAX(day) AS latest
             FROM agent_usage
             WHERE guild_id = ? AND (? IS NULL OR agent = ?)

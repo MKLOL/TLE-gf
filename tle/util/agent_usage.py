@@ -1,10 +1,16 @@
-"""Parse the lifetime token count displayed by Codex or Claude Code."""
+"""Parse self-reported lifetime token counts."""
 
 import re
 from decimal import Decimal
 
 
-AGENTS = ('codex', 'claude')
+AGENT_NAMES = {
+    'codex': 'Codex',
+    'claude': 'Claude Code',
+    'gemini': 'Gemini',
+    'other': 'Other',
+}
+AGENTS = tuple(AGENT_NAMES)
 MAX_TOKENS = 10**15
 _MULTIPLIERS = {'': 1, 'k': 10**3, 'm': 10**6, 'b': 10**9, 't': 10**12}
 _LABEL = r'(?:lifetime|total)\s+tokens'

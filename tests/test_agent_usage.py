@@ -101,3 +101,40 @@ def test_upgrade_from_previous_version_and_restart(tmp_path):
     assert {r.name for r in db.conn.execute('PRAGMA table_info(agent_usage)')} == {
         'guild_id', 'user_id', 'day', 'agent', 'tokens'}
     db.close()
+
+
+def test_upgrade_preserves_prior_two_agent_reports(tmp_path):
+    """Existing installs of the first PR revision have a narrower SQLite CHECK."""
+    path = str(tmp_path / 'two-agents.db')
+    conn = sqlite3.connect(path)
+    conn.row_factory = namedtuple_factory
+    registry.ensure_version_table(conn)
+    registry.set_version(conn, '1.69.0')
+    conn.execute('''CREATE TABLE agent_usage (
+        guild_id TEXT NOT NULL, user_id TEXT NOT NULL,
+        agent TEXT NOT NULL CHECK (agent IN ('codex', 'claude')),
+        day TEXT NOT NULL, tokens INTEGER NOT NULL CHECK (tokens > 0),
+        PRIMARY KEY (guild_id, user_id, agent)
+    ) WITHOUT ROWID''')
+    conn.executemany('INSERT INTO agent_usage VALUES (?, ?, ?, ?, ?)', [
+        ('1', '22', 'codex', '2026-09-10', 100),
+        ('1', '22', 'claude', '2026-10-25', 300),
+        ('2', '22', 'claude', '2026-10-03', 800),
+    ])
+    conn.commit()
+    conn.close()
+
+    db = UserDbConn(path)
+    assert db.get_agent_usage(1, 22) == {'codex': 100, 'claude': 300}
+    assert db.get_agent_standings(1, agent='codex')[0].latest == '2026-09-10'
+    assert db.get_agent_standings(2)[0].latest == '2026-10-03'
+    assert registry.get_current_version(db.conn) == registry.latest_version
+    db.save_agent_usage(1, 22, {'gemini': 200, 'other': 400}, TODAY)
+    db.close()
+
+    db = UserDbConn(path)
+    row, = db.get_agent_standings(1)
+    assert (row.codex, row.claude, row.gemini, row.other, row.total) == (100, 300, 200, 400, 1000)
+    assert db.get_agent_usage(2, 22) == {'claude': 800}
+    assert not db.conn.execute('PRAGMA table_info(agent_usage_old_169)').fetchall()
+    db.close()

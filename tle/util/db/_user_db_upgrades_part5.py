@@ -176,3 +176,26 @@ def upgrade_1_69_0(db):
     from tle.util.db.agent_usage_db import create_agent_usage_schema
     create_agent_usage_schema(db)
     db.commit()
+
+
+@registry.register('1.70.0', 'Allow Gemini and Other on LLM token boards')
+def upgrade_1_70_0(db):
+    """Keep earlier reports when upgrading a board with the two-agent CHECK."""
+    from tle.util.db.agent_usage_db import create_agent_usage_schema
+    schema = db.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'agent_usage'"
+    ).fetchone()
+    if not schema:
+        create_agent_usage_schema(db)
+        return
+    if "'gemini'" in schema[0] and "'other'" in schema[0]:
+        return
+    # SQLite cannot alter a CHECK in place. Include the rename in the transaction.
+    with db:
+        if not db.in_transaction:
+            db.execute('BEGIN IMMEDIATE')
+        db.execute('ALTER TABLE agent_usage RENAME TO agent_usage_old_169')
+        create_agent_usage_schema(db)
+        db.execute('''INSERT INTO agent_usage (guild_id, user_id, agent, day, tokens)
+                      SELECT guild_id, user_id, agent, day, tokens FROM agent_usage_old_169''')
+        db.execute('DROP TABLE agent_usage_old_169')

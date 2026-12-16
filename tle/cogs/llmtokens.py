@@ -12,26 +12,29 @@ from discord.ext import commands
 
 from tle import constants
 from tle.cogs._llmtokens_standings import (
-    AGENT_NAMES, compact_tokens, member_summary, rank_members, standings_file,
+    compact_tokens, member_summary, rank_members, standings_file,
 )
 from tle.cogs._minigame_helpers import _SlashCtx, CaseInsensitiveMember
 from tle.util import codeforces_common as cf_common
 from tle.util import discord_common
-from tle.util.agent_usage import AGENTS, ReportError, parse_total
+from tle.util.agent_usage import AGENTS, AGENT_NAMES, ReportError, parse_total
 from tle.util.db.user_db_conn import DummyUserDbConn
 
 
 _SOURCES = {
     'codex': '**Codex** · `/usage` → **Lifetime tokens**',
     'claude': '**Claude Code** · `/stats` → **All time** → **Total tokens**',
+    'gemini': '**Gemini** · Lifetime tokens across sessions',
+    'other': '**Other** · All remaining agents combined',
 }
 _HELP = (
-    '**Copy the lifetime total. Keep any K, M, B or T.**\n'
-    f'{_SOURCES["codex"]}\n{_SOURCES["claude"]}\n\n'
-    '`;llmtokens 12.3B` → tap the matching app. Repeat to update.\n'
-    '`;llmtokens ratings` → server leaderboard'
+    '`;llmtokens 12.3B` → pick one total to update\n'
+    + '\n'.join(_SOURCES.values())
+    + '\n`;llmtokens ratings` → leaderboard'
 )
-_BOARD_USAGE = ';llmtokens ratings [+codex|+claude] [page]'
+_AGENT_USAGE = '[' + '|'.join(AGENTS) + ']'
+_FILTER_USAGE = '[+' + '|+'.join(AGENTS) + '] [page]'
+_BOARD_USAGE = f';llmtokens ratings {_FILTER_USAGE}'
 _AGENT_CHOICES = [app_commands.Choice(name=AGENT_NAMES[a], value=a) for a in AGENTS]
 
 
@@ -73,7 +76,9 @@ class _ReportView(discord.ui.View):
         self.expires = time.monotonic() + self.timeout
         self.closed = False
         previous = cf_common.user_db.get_agent_usage(*self.key)
-        lines = [f'{_amount(tokens)} · Save to this server’s leaderboard?']
+        prompt = (f'Update {AGENT_NAMES[agent]} on this server’s leaderboard?' if agent
+                  else 'Which total should this update on the server leaderboard?')
+        lines = [f'{_amount(tokens)} · {prompt}']
         if tokens < 1000:
             lines.append('Check for a missing K, M, B or T before saving.')
         for name in (agent,) if agent else AGENTS:
@@ -114,8 +119,9 @@ class _ReportView(discord.ui.View):
                 _check_access(interaction.guild)
                 cf_common.user_db.save_agent_usage(
                     *self.key, {agent: self.tokens}, dt.datetime.now(dt.timezone.utc).date())
-                reply = (f'Saved {_amount(self.tokens)} for {AGENT_NAMES[agent]}. '
-                         '`;llmtokens ratings` shows the board.')
+                total = sum(cf_common.user_db.get_agent_usage(*self.key).values())
+                reply = (f'Saved {_amount(self.tokens)} for {AGENT_NAMES[agent]}.\n'
+                         f'**Your total** · {total:,} · `;llmtokens ratings`')
             except ReportError as exc:
                 reply = str(exc)
         await interaction.response.edit_message(content=reply, view=None)
@@ -142,7 +148,7 @@ class _ReportButton(discord.ui.Button):
 
 
 class LLMTokens(commands.Cog):
-    """Codex and Claude Code lifetime tokens, shared on the honor system."""
+    """Lifetime LLM token totals, shared on the honor system."""
 
     def __init__(self):
         # Only the newest preview for a member in this server may write.
@@ -196,7 +202,7 @@ class LLMTokens(commands.Cog):
         if agent is not None:
             agent = agent.lower()
             if agent not in AGENTS:
-                raise ReportError('Choose codex or claude, or omit the name to forget both.')
+                raise ReportError('Choose codex, claude, gemini or other. Omit the name to clear all.')
         self._pending.pop((ctx.guild.id, target.id), None)
         deleted = cf_common.user_db.delete_agent_usage(ctx.guild.id, target.id, agent)
         if deleted:
@@ -219,13 +225,21 @@ class LLMTokens(commands.Cog):
     async def claude(self, ctx, *, total: str = None):
         await self._run(ctx, self._report, total, 'claude')
 
+    @llmtokens.command(name='gemini', brief='Report Gemini lifetime tokens', usage='1.5B')
+    async def gemini(self, ctx, *, total: str = None):
+        await self._run(ctx, self._report, total, 'gemini')
+
+    @llmtokens.command(name='other', brief='Report all other agents combined', usage='300M')
+    async def other(self, ctx, *, total: str = None):
+        await self._run(ctx, self._report, total, 'other')
+
     @llmtokens.command(name='ratings', aliases=['leaderboard', 'ranklist', 'lb'],
-                       brief='Show lifetime token totals', usage='[+codex|+claude] [page]')
+                       brief='Show lifetime token totals', usage=_FILTER_USAGE)
     async def ratings(self, ctx, *args):
         agent = page = None
         for raw in args:
             arg = raw.lower()
-            if arg in ('+codex', '+claude') and agent is None:
+            if arg.startswith('+') and arg[1:] in AGENTS and agent is None:
                 agent = arg[1:]
             elif arg.isdecimal() and len(arg) <= 6 and page is None:
                 page = int(arg)
@@ -238,12 +252,12 @@ class LLMTokens(commands.Cog):
         await self._run(ctx, self._rating, member)
 
     @llmtokens.command(name='forget', brief='Delete your saved usage for this server',
-                       usage='[codex|claude]', ignore_extra=False)
+                       usage=_AGENT_USAGE, ignore_extra=False)
     async def forget(self, ctx, agent: str = None):
         await self._run(ctx, self._forget, agent)
 
     @llmtokens.command(name='remove', brief='(Mod) Remove a member’s reported usage',
-                       usage='@member [codex|claude]', ignore_extra=False)
+                       usage=f'@member {_AGENT_USAGE}', ignore_extra=False)
     @commands.has_any_role(constants.TLE_ADMIN, constants.TLE_MODERATOR)
     async def remove(self, ctx, member: CaseInsensitiveMember, agent: str = None):
         await self._run(ctx, self._forget, agent, member)
@@ -253,16 +267,16 @@ class LLMTokens(commands.Cog):
         await self._run(_SlashCtx(interaction), action, *args)
 
     llmtokens_slash = app_commands.Group(
-        name='llmtokens', description='Codex and Claude Code lifetime tokens', guild_only=True)
+        name='llmtokens', description='Lifetime LLM token totals', guild_only=True)
 
     @llmtokens_slash.command(name='report', description='Update your lifetime tokens on the leaderboard')
     @app_commands.describe(
-        total='Codex /usage → Lifetime tokens or Claude /stats → All time → Total tokens. Include M or B if shown.')
+        total='Lifetime tokens, e.g. 12.3B. Next, choose Codex, Claude Code, Gemini or Other.')
     async def slash_report(self, interaction: discord.Interaction, total: str):
         await self._slash(interaction, self._report, total, private=True)
 
     @llmtokens_slash.command(name='ratings', description='Show the lifetime token leaderboard')
-    @app_commands.describe(agent='Show only this agent (default both)', page='Page number, starting at 1')
+    @app_commands.describe(agent='Show only this category (default all)', page='Page number, starting at 1')
     @app_commands.choices(agent=_AGENT_CHOICES)
     async def slash_ratings(self, interaction: discord.Interaction,
                             agent: Optional[str] = None, page: int = 1):
@@ -275,7 +289,7 @@ class LLMTokens(commands.Cog):
         await self._slash(interaction, self._rating, member)
 
     @llmtokens_slash.command(name='forget', description='Delete your saved totals for this server')
-    @app_commands.describe(agent='Clear only this agent. Leave blank to clear both.')
+    @app_commands.describe(agent='Clear only this category. Leave blank to clear all.')
     @app_commands.choices(agent=_AGENT_CHOICES)
     async def slash_forget(self, interaction: discord.Interaction,
                            agent: Optional[str] = None):

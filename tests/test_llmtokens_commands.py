@@ -88,8 +88,12 @@ def test_short_instructions_show_the_exact_counter_and_how_to_update(env):
     assert ';llmtokens 12.3B' in text and ';llmtokens ratings' in text and 'update' in text
     assert '/usage' in text and 'Lifetime tokens' in text
     assert '/stats' in text and 'All time' in text and 'Total tokens' in text
+    assert 'Gemini' in text and 'across sessions' in text
+    assert 'Other' in text and 'remaining agents combined' in text
     assert 'Lifetime tokens' in prefix(env, 'codex').args[0]
     assert 'Total tokens' in prefix(env, 'claude').args[0]
+    assert 'across sessions' in prefix(env, 'gemini').args[0]
+    assert 'combined' in prefix(env, 'other').args[0]
     assert env.db.get_agent_standings(1) == []
 
 
@@ -98,7 +102,7 @@ def test_one_number_waits_for_matching_button_before_saving(env):
     assert '12,300,000,000 tokens' in preview.args[0]
     assert 'leaderboard' in preview.args[0]
     assert [b.label for b in preview.kwargs['view'].children] == [
-        'Save Codex', 'Save Claude Code', 'Cancel']
+        'Save Codex', 'Save Claude Code', 'Save Gemini', 'Save Other', 'Cancel']
     assert env.db.get_agent_standings(1) == []
     assert 'Saved' in click(env, preview)
     assert env.db.get_agent_usage(1, 1) == {'codex': 12_300_000_000}
@@ -121,6 +125,33 @@ def test_selecting_claude_and_confirming_subsequent_corrections(env):
     assert cancel.label == 'Cancel'
     click(env, preview, 'claude')
     assert env.db.get_agent_usage(1, 1) == {'codex': 1_500_000_000, 'claude': 705_000_000}
+
+
+@pytest.mark.parametrize('agent', ['gemini', 'other'])
+def test_new_buttons_update_one_total_and_show_combined_receipt(env, agent):
+    env.db.save_agent_usage(1, 1, {'codex': 100, 'claude': 200}, TODAY)
+    other = 'gemini' if agent == 'other' else 'other'
+    click(env, prefix(env, total='1M'), other)
+    preview = slash(env, 'report', total='1.5B')
+    assert env.db.get_agent_usage(1, 1) == {'codex': 100, 'claude': 200, other: 1_000_000}
+    reply = click(env, preview, agent)
+    assert f'for {agent.capitalize()}' in reply
+    assert '1,501,000,300' in reply
+    again = prefix(env, agent, total='1.5B')
+    assert [b.agent for b in again.kwargs['view'].children] == [agent, None]
+    click(env, again, agent)
+    assert env.db.get_agent_standings(1)[0].total == 1_501_000_300
+    lower = prefix(env, total='2M')
+    (button,) = [b for b in lower.kwargs['view'].children if b.agent == agent]
+    assert button.style == discord.ButtonStyle.danger
+    click(env, lower, agent)
+    assert env.db.get_agent_usage(1, 1) == {
+        'codex': 100, 'claude': 200, other: 1_000_000, agent: 2_000_000}
+    assert '3,000,300' in prefix(env, 'rating').kwargs['embed'].description
+    assert 'Removed' in slash(env, 'forget', agent=agent).args[0]
+    assert env.db.get_agent_usage(1, 1) == {'codex': 100, 'claude': 200, other: 1_000_000}
+    assert 'Removed' in prefix(env, 'remove', env.members[1], other).args[0]
+    assert env.db.get_agent_usage(1, 1) == {'codex': 100, 'claude': 200}
 
 
 def test_exact_preview_for_close_values(env):
@@ -251,7 +282,7 @@ def test_no_database_or_dm_or_bot_submission(env):
 def test_forgetting_one_agent_or_one_member_only(env):
     env.db.save_agent_usage(1, 1, {'codex': 25_000, 'claude': 50_000}, TODAY)
     env.db.save_agent_usage(1, 2, {'codex': 5_000}, TODAY)
-    assert 'Choose' in prefix(env, 'forget', 'other').kwargs['embed']
+    assert 'Choose' in prefix(env, 'forget', 'invalid').kwargs['embed']
     assert 'Removed' in prefix(env, 'forget', 'Codex').args[0]
     assert [r.total for r in env.db.get_agent_standings(1)] == [50_000, 5_000]
     prefix(env, 'remove', env.members[2])
@@ -272,6 +303,27 @@ def test_single_agent_boards_prefix_and_slash(env):
     assert env.render.call_args == (args, kwargs)
 
 
+def test_all_four_standings_columns_filters_and_member_summary(env):
+    for who, counts in [(1, {'codex': 20, 'claude': 30, 'gemini': 40, 'other': 10}),
+                        (2, {'other': 50}), (3, {'gemini': 50})]:
+        env.db.save_agent_usage(1, who, counts, TODAY)
+    prefix(env, 'ratings')
+    assert env.render.call_args.args[0] == [
+        [1, 'Ada', '100', '20', '30', '40', '10', TODAY.isoformat()],
+        [2, 'Minh', '50', '—', '—', '—', '50', TODAY.isoformat()],
+        [2, 'Sora', '50', '—', '—', '50', '—', TODAY.isoformat()]]
+    fields = prefix(env, 'rating').kwargs['embed'].to_dict()['fields']
+    assert {field['name']: field['value'] for field in fields} == {
+        'Codex': '20', 'Claude Code': '30', 'Gemini': '40', 'Other': '10'}
+    for agent, first in [('gemini', 'Sora'), ('other', 'Minh')]:
+        prefix(env, 'ratings', '+' + agent)
+        args, kwargs = env.render.call_args
+        assert [row[1] for row in args[0]] == [first, 'Ada']
+        assert agent.capitalize() in kwargs['title']
+        slash(env, 'ratings', agent=agent)
+        assert env.render.call_args == (args, kwargs)
+
+
 def test_ties_departed_users_bots_and_pages(env, monkeypatch):
     env.members[4] = _member(4, 'Bot', bot=True)
     for user, total in [(1, 100), (2, 100), (3, 80), (4, 400), (5, 500)]:
@@ -281,7 +333,8 @@ def test_ties_departed_users_bots_and_pages(env, monkeypatch):
         prefix(env, 'ratings', str(page))
         args, kwargs = env.render.call_args
         assert args[0][0][:2] == [rank, env.members[page].display_name]
-        assert kwargs['header'] == ['#', 'Name', 'Total', 'Codex', 'Claude', 'Updated']
+        assert kwargs['header'] == [
+            '#', 'Name', 'Total', 'Codex', 'Claude', 'Gemini', 'Other', 'Updated']
         assert f'Page {page}/3' in kwargs['footer']
         assert 'Self-reported' in kwargs['footer']
         assert ';llmtokens' in kwargs['footer']
