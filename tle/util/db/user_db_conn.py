@@ -33,6 +33,7 @@ from tle.util.db.betting_wallet_db import BettingWalletDbMixin
 from tle.util.db.betting_market_db import BettingMarketDbMixin
 from tle.util.db.betting_wager_db import BettingWagerDbMixin
 from tle.util.db.command_gate_db import CommandGateDbMixin
+from tle.util.db.agent_usage_db import AgentUsageDbMixin, create_agent_usage_schema
 from tle.util.db.llm_db import LlmDbMixin
 from tle.util.db.counting_db import CountingDbMixin
 from tle.util import file_permissions
@@ -175,7 +176,7 @@ class UserDbConn(HandleDbMixin, ChallengeDbMixin, DuelDbMixin, TrainingDbMixin,
                  GamesTokenDbMixin, GamesSubmissionDbMixin,
                  GreatdayDbMixin, KvsDbMixin, MiscDbMixin,
                  BettingWalletDbMixin, BettingMarketDbMixin, BettingWagerDbMixin,
-                 CommandGateDbMixin, LlmDbMixin, CountingDbMixin,
+                 CommandGateDbMixin, LlmDbMixin, CountingDbMixin, AgentUsageDbMixin,
                  MinigameDbMixin, StarboardDbMixin, MigrationDbMixin):
     def __init__(self, dbfile):
         # Pre-creation avoids a world-readable window before chmod. The private
@@ -243,6 +244,7 @@ class UserDbConn(HandleDbMixin, ChallengeDbMixin, DuelDbMixin, TrainingDbMixin,
         self._create_kvs_tables()
         self._create_rpoll_tables()
         self._create_command_gate_tables()
+        create_agent_usage_schema(self.conn)
         self._create_llm_tables()
         self._create_counting_tables()
         self._create_migration_tables()

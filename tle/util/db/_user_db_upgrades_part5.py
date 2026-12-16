@@ -169,3 +169,10 @@ def upgrade_1_68_0(db):
         view.conn = db
         view.seed_starboard_qualifications()
     db.commit()
+
+
+@registry.register('1.69.0', 'Cumulative coding agent usage by guild and member')
+def upgrade_1_69_0(db):
+    from tle.util.db.agent_usage_db import create_agent_usage_schema
+    create_agent_usage_schema(db)
+    db.commit()
