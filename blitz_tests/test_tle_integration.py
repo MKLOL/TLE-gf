@@ -150,3 +150,23 @@ def test_match_recovery_cannot_reuse_another_guilds_board(tmp_path, server):
         with pytest.raises(BlitzError, match='does not belong'):
             games.make_game(other, other['fixture'], 456)
         assert games.make_game(first, first['fixture'], 123).id == game.id
+
+
+@pytest.mark.asyncio
+async def test_blocked_blitz_command_only_gets_the_temporary_gate_notice(monkeypatch, tmp_path):
+    from blitz_tests import command_harness as harness
+    from blitz_tests.helpers import make_bot
+    from tle.cogs.channel_gate import ChannelGate
+
+    bot, _, channel = await make_bot(monkeypatch, tmp_path)
+    async with bot:
+        await bot.add_cog(ChannelGate(bot))
+        db = SimpleNamespace(get_command_gate=lambda *_: SimpleNamespace(thread_id=None))
+        monkeypatch.setattr(codeforces_common, 'user_db', db)
+        message = harness.message(bot, channel, ';blitz rules')
+        message.author.mention = '<@3>'
+        ctx = await bot.get_context(message, cls=harness.RecordingContext)
+        await bot.invoke(ctx)
+        assert ctx.command_failed
+        notice, = channel.sent
+        assert 'disabled' in notice[0] and notice[1]['delete_after'] == 15

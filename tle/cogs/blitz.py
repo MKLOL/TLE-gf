@@ -25,6 +25,7 @@ from tle.blitz.setup_view import answer_closed_menu
 from tle.blitz.simulation.session import Sessions
 from tle.blitz.standings import Board, deliver
 from tle.blitz.store import BlitzStore
+from tle.util.discord_common import FeatureDisabledSilent
 
 from ._blitz_debug import BlitzDebugMixin
 from ._blitz_mode import StandaloneMixin
@@ -334,6 +335,8 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
         while hasattr(original, 'original') and id(original) not in seen:
             seen.add(id(original))
             original = original.original
+        if isinstance(original, FeatureDisabledSilent):
+            return  # The channel gate has already notified the player.
         command = getattr(ctx, 'command', None)
         title = 'Blitz'
         if isinstance(original, (BlitzError, commands.UserInputError, commands.CheckFailure)):
