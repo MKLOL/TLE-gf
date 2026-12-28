@@ -98,7 +98,7 @@ class Competitions:
         self.store.create_competition(doc)
         return doc
 
-    def accept(self, guild_id, code, user_id):
+    def accept(self, guild_id, code, user_id, *, invitation_id=None):
         doc = self.open_invitation(guild_id, code)
         if doc['ladder'] == 'blitz' and user_id == doc['host_id']:
             raise BlitzError('You already joined. Waiting for your opponent to accept.')
@@ -112,6 +112,11 @@ class Competitions:
             doc['accepted'].append(user_id)
         all_users = home['users'] + away['users']
         if away['users'] and set(all_users).issubset(doc['accepted']):
+            # The live button can be clicked after the invitation was sent
+            # but before its message ID was saved. Keep it distinct from the
+            # new countdown when recovery searches the channel history.
+            if not doc.get('message_id') and invitation_id is not None:
+                doc['message_id'] = invitation_id
             self.queue_challenge(doc)
         self.store.save_competition(doc)
         return doc

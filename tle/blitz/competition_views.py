@@ -1,9 +1,31 @@
 """Persistent invitation buttons and explicit resignation confirmation."""
+import logging
+
 import discord
 
 from . import display, rules
 from .accounts import is_moderator
 from .model import BlitzError
+
+logger = logging.getLogger(__name__)
+
+
+async def announce_saved(cog, doc):
+    """Send a committed change under the guild lock, leaving retries to the outbox."""
+    try:
+        return await cog.competition_runtime.announce(doc), ''
+    except Exception:
+        logger.warning('Blitz invitation %s saved, announcement pending', doc['id'], exc_info=True)
+        return None, ' The public update is pending. I’ll retry it automatically.'
+
+
+async def confirm_saved(send, text, *, ephemeral=True):
+    # Never turn an expired interaction into an instruction to repeat an
+    # irreversible action. The public board is independently retryable.
+    try:
+        await send(text, ephemeral=ephemeral)
+    except Exception:
+        logger.warning('Could not send confirmation for a saved Blitz action', exc_info=True)
 
 
 class CompetitionControls(discord.ui.View):
@@ -39,14 +61,16 @@ class CompetitionControls(discord.ui.View):
                     raise BlitzError('Only human players can accept a challenge.')
                 if interaction.channel_id != doc['channel_id']:
                     raise BlitzError('Use the original invitation in the duel channel.')
-                doc = self.cog.competitions.accept(interaction.guild_id, self.code, interaction.user.id)
+                message_id = getattr(getattr(interaction, 'message', None), 'id', None)
+                doc = self.cog.competitions.accept(interaction.guild_id, self.code, interaction.user.id,
+                                                  invitation_id=message_id)
                 message = 'Accepted.'
             else:
                 doc = self.cog.competitions.decline(interaction.guild_id, self.code, interaction.user.id,
                                                    manager=is_moderator(interaction.user))
                 message = 'Invitation closed.'
-            await self.cog.competition_runtime.announce(doc)
-        await interaction.followup.send(message, ephemeral=True)
+            _, pending = await announce_saved(self.cog, doc)
+        await confirm_saved(interaction.followup.send, message + pending)
 
     async def on_error(self, interaction, error, item):
         if not isinstance(error, BlitzError):
@@ -94,13 +118,26 @@ class ResignConfirm(discord.ui.View):
             async with self.cog.service.lock(match.guild_id, match.channel_id):
                 match = self.cog.store.get(self.match_id)
                 self.check_owner(interaction)
-                self.cog.competitions.resign(match, interaction.user.id)
+                revision = match.revision
+                try:
+                    self.cog.competitions.resign(match, interaction.user.id)
+                except Exception:
+                    # The result receipt is a separate transaction. A successful
+                    # save advances the revision even if settlement must retry.
+                    if match.revision == revision or match.finish_reason != 'resignation':
+                        raise
+                    logger.warning('Blitz resignation %s saved, settlement pending', match.id, exc_info=True)
                 self.stop()
-                await self.cog.publish(match)
-        label = 'Blitz'
-        rating = f'{label} ratings updated.' if match.context.get('rated', True) else 'Unrated game, so ratings are unchanged.'
+        rating = 'Unrated game, so ratings are unchanged.'
+        if match.context.get('rated', True):
+            rating = 'Blitz ratings updated.' if 'result' in match.context else 'Blitz rating update pending.'
         text = 'Practice ended.' if match.context.get('kind') == 'practice' else 'Resignation recorded. ' + rating
-        await interaction.edit_original_response(content=text, embed=None, view=None)
+        try:
+            await interaction.edit_original_response(content=text, embed=None, view=None)
+        except Exception:
+            await confirm_saved(interaction.followup.send, text)
+        # The normal publisher waits for settlement and retries failed edits.
+        await self.cog.publish_pending(match)
 
     async def on_error(self, interaction, error, item):
         message = str(error) if isinstance(error, BlitzError) else 'Could not resign. Check the current board.'

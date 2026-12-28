@@ -222,8 +222,13 @@ async def test_retry_after_uncertain_discord_send_never_double_pings(monkeypatch
         invitation, = parent.messages
         if phase == 'countdown':
             run.bot.crash_after_send = True
-            with pytest.raises(RuntimeError, match='crash after'):
-                await invitation.view.act(click(OTHER), 'accept')
+            request = click(OTHER)
+            await invitation.view.act(request, 'accept')
+            reply = request.followup.send.await_args
+            assert reply.kwargs['ephemeral'] and reply.args[0].startswith('Accepted.')
+            assert 'pending' in reply.args[0]
+            queued, = cog.store.pending_competitions()
+            assert queued['state'] == 'queued' and queued['message_id'] is None
             assert len(parent.messages) == 2
         else:
             await invitation.view.act(click(OTHER), 'accept')

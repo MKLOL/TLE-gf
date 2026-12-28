@@ -11,7 +11,7 @@ from discord.ext.commands.view import StringView
 from tle.blitz import display, duels, judge, rules, tables
 from tle.blitz.accounts import is_moderator
 from tle.blitz.board import BlitzBoard, skip_problem
-from tle.blitz.competition_views import ResignConfirm, resign_embed
+from tle.blitz.competition_views import ResignConfirm, announce_saved, confirm_saved, resign_embed
 from tle.blitz.model import BlitzError
 from tle.blitz.review import DuelReview
 from tle.blitz.season import DIVISIONS, division_label
@@ -207,10 +207,10 @@ class StandaloneMixin:
                 return await ctx.send(f'[Open invitation]({message.jump_url}) and press **Accept** to start.',
                                       ephemeral=ctx.interaction is not None)
             doc = self.competitions.decline(gid, code, ctx.author.id, manager=is_moderator(ctx.author))
-            message = await self.competition_runtime.announce(doc)
-        if ctx.interaction:
+            message, pending = await announce_saved(self, doc)
+        if ctx.interaction or pending:
             reply = f'[Open challenge]({message.jump_url})' if message else 'Challenge closed.'
-            await ctx.send(reply, ephemeral=True)
+            await confirm_saved(ctx.send, reply + pending, ephemeral=ctx.interaction is not None)
 
     @blitz.command(name='accept', description='Find a challenge and confirm with the Accept button.')
     async def accept(self, ctx, code: Optional[str] = None):
