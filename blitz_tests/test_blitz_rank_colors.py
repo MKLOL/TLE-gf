@@ -17,13 +17,14 @@ def colors(board, left=20, right=210):
         return {color for _, color in image.crop((left, 90, right, 149)).getcolors(20000)}
 
 
+@pytest.mark.asyncio
 @pytest.mark.parametrize('rank,hex_value', [
     ('Unrated', '#E6E6E6'), ('Newbie', '#A8A8A8'), ('Pupil', '#39B939'),
     ('Specialist', '#03A89E'), ('Expert', '#668BFF'), ('Candidate Master', '#B475FF'),
     ('Master', '#FF8C00'), ('International Master', '#F57500'), ('Grandmaster', '#FF3030'),
     ('International Grandmaster', '#FF4D6D'),
 ])
-def test_dark_rank_colors_in_solo_practice(rank, hex_value):
+async def test_dark_rank_colors_in_solo_practice(rank, hex_value):
     m = game()
     m.teams.pop('red')
     m.context['kind'] = 'practice'

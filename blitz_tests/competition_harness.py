@@ -11,6 +11,7 @@ def missing():
 class Message:
     def __init__(self, channel, message_id, kwargs):
         self.channel, self.id = channel, message_id
+        self.interaction_metadata = None
         self.author = SimpleNamespace(id=999)
         self.allowed_mentions = kwargs.get('allowed_mentions')
         self.content = kwargs.get('content', '')

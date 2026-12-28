@@ -5,7 +5,6 @@ import logging
 import sys
 from logging.handlers import TimedRotatingFileHandler
 from os import environ
-from pathlib import Path
 
 from tle.util import file_permissions, font_config
 
@@ -20,6 +19,7 @@ from discord.ext import commands
 from matplotlib import pyplot as plt
 
 from tle import constants
+from tle.cog_loader import load_cogs
 from tle.util import codeforces_common as cf_common
 from tle.util import discord_common, font_downloader
 from tle.util.complaint_http import ComplaintHttpServer
@@ -82,10 +82,7 @@ async def main():
 
     bot = commands.Bot(command_prefix=commands.when_mentioned_or(discord_common._BOT_PREFIX), intents=intents)
     bot.help_command = discord_common.TleHelp()
-    cogs = [file.stem for file in Path('tle', 'cogs').glob('*.py')
-            if not file.stem.startswith('_')]
-    for extension in cogs:
-        await bot.load_extension(f'tle.cogs.{extension}')
+    await load_cogs(bot)
     logging.info(f'Cogs loaded: {", ".join(bot.cogs)}')
     complaints = bot.get_cog('Complain').service
     complaint_http = ComplaintHttpServer(bot, complaints)
