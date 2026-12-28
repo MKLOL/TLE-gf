@@ -90,6 +90,8 @@ class ComplaintService:
         return self._head
 
     async def _deployed(self, commit_url):
+        if not getattr(self.bot, 'deployment_ready', True):
+            return False
         sha = git_state.commit_sha(commit_url)
         head = self.running_head()
         if not sha or not head:
@@ -225,7 +227,7 @@ class ComplaintService:
 
     async def _run_notifications(self):
         while True:
-            if self.bot.is_ready():
+            if self.bot.is_ready() and getattr(self.bot, 'deployment_ready', True):
                 # Two guards: a release that keeps failing must not starve
                 # the ordinary retries of failed deliveries.
                 if not self._released_this_run:

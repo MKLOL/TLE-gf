@@ -1,4 +1,16 @@
-# Never bake runtime credentials or databases into an image layer.
+# Default-deny the build context. Only release inputs may enter the image.
+**
+!pyproject.toml
+!poetry.lock
+!release.json
+!tle/**/*.py
+!tle/util/queens_timer_digits.npz
+!extra/fonts.conf
+!extra/fonts-color.conf
+!deploy/requirements.py
+!deploy/smoke.py
+
+# Always keep these out, even if the allowlist expands.
 environment
 .env
 .env.*
@@ -9,8 +21,6 @@ logs/
 *.part
 tle-backup-service/known_hosts
 tle-backup-service/*.env
-
-# Development metadata and local environments are not runtime inputs.
 .git/
 .github/
 .venv/

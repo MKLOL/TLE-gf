@@ -61,6 +61,8 @@ class ComplaintHttpServer:
     async def _dispatch(self, request, handler):
         self._active += 1
         try:
+            if not getattr(self.bot, 'deployment_ready', True):
+                raise ComplaintError(503, 'Bot is not ready.')
             if self._active > 8:
                 raise ComplaintError(503, 'API is busy; retry later.')
             if request.path == '/v1/games' or request.path.startswith('/v1/games/'):

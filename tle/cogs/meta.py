@@ -58,8 +58,15 @@ def git_history():
         out = subprocess.Popen(cmd, stdout = subprocess.PIPE, env=env).communicate()[0]
         return out.strip().decode('utf-8', errors='replace')
     try:
-        branch = _minimal_ext_cmd(['git', 'rev-parse', '--abbrev-ref', 'HEAD'])
-        history = _minimal_ext_cmd(['git', 'log', '--encoding=UTF-8', '--oneline', '-5'])
+        if 'TLE_RELEASE_FILE' in os.environ:
+            from tle.util import git_state
+            release = git_state.release_metadata()
+            if not release:
+                return 'Fetching git info failed'
+            branch, history = release['branch'], release['history']
+        else:
+            branch = _minimal_ext_cmd(['git', 'rev-parse', '--abbrev-ref', 'HEAD'])
+            history = _minimal_ext_cmd(['git', 'log', '--encoding=UTF-8', '--oneline', '-5'])
         return (
             'Branch:\n' +
             textwrap.indent(branch, '  ') +
@@ -105,7 +112,15 @@ class Meta(commands.Cog):
                 os._exit(0)
                 return
             now = datetime.datetime.now().strftime('%H:%M:%S')
-            msg = await ctx.send(f'`{now}`: Restarting...')
+            control = os.getenv('TLE_CONTROL_DIR')
+            if control is not None:
+                from tle.util.restart_handoff import stage_restart
+
+                msg = await ctx.send(f'`{now}`: Preparing update while TLE stays online...')
+                if not await stage_restart(control, ctx.channel, msg):
+                    return
+            else:
+                msg = await ctx.send(f'`{now}`: Restarting...')
             cf_common.user_db.kvs_set('restart_message', f'{ctx.channel.id}:{msg.id}')
             os._exit(RESTART)
         finally:

@@ -1,16 +1,55 @@
 """Answer "is this commit part of the running code?" for deploy-gated work.
 
 Pushing a fix is not deploying it. Anything that promises a user "this is
-fixed" must wait until the checkout the bot is actually running from contains
-the commit, which is the same question ``;meta git`` answers from ``git`` in
-the process's working directory.
+fixed" must wait until its commit is in the running release. An image uses
+a build-time history snapshot. Native installs use Git in the bot checkout.
 """
+from functools import lru_cache
+import hashlib
+import json
 import os
+from pathlib import Path
 import re
 import subprocess
 
 _COMMIT_URL_SHA = re.compile(r'/commit/([0-9a-fA-F]{7,40})(?:[/?#]|$)')
 _GIT_TIMEOUT = 10
+
+
+@lru_cache(maxsize=2)
+def _parse_release(raw, expected):
+    data = json.loads(raw)
+    checksum = data.pop('checksum')
+    if checksum != hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest():
+        return None
+    head, commits = data['revision'], data['commits']
+    if (data['version'] != 1 or not isinstance(commits, list) or not commits
+            or head != commits[0] or (expected is not None and head != expected)
+            or not all(re.fullmatch('[0-9a-f]{40}', item) for item in commits)
+            or len(set(commits)) != len(commits)):
+        return None
+    if not isinstance(data['branch'], str) or not data['branch'].strip():
+        return None
+    history = data['history'].split('\n')
+    if len(history) != min(5, len(commits)):
+        return None
+    for line, commit in zip(history, commits):
+        short = line.partition(' ')[0]
+        if not (7 <= len(short) <= 40 and commit.startswith(short)):
+            return None
+    for commit, length in data['minimum'].items():
+        if commit not in commits or type(length) is not int or not 8 <= length <= 40:
+            return None
+    return data
+
+
+def release_metadata():
+    """Return validated image metadata. Never use the host checkout as a fallback."""
+    try:
+        raw = Path(os.environ['TLE_RELEASE_FILE']).read_bytes()
+        return _parse_release(raw, os.getenv('TLE_RUNNING_REVISION'))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return None
 
 
 def commit_sha(commit_url):
@@ -40,6 +79,9 @@ def current_head(cwd=None):
     later ``git pull`` moves HEAD but not the loaded modules, so deploy
     checks compare against this, never against live HEAD.
     """
+    if 'TLE_RELEASE_FILE' in os.environ:
+        data = release_metadata()
+        return data['revision'] if data else None
     try:
         result = subprocess.run(
             ['git', 'rev-parse', 'HEAD'], cwd=cwd, env=_minimal_env(),
@@ -61,6 +103,13 @@ def commit_is_deployed(sha, head, cwd=None):
     """
     if not sha or not head:
         return False
+    if 'TLE_RELEASE_FILE' in os.environ:
+        data = release_metadata()
+        if not data or data['revision'] != head or not re.fullmatch('[0-9a-fA-F]{7,40}', sha):
+            return False
+        prefix = sha.lower()
+        matches = [item for item in data['commits'] if item.startswith(prefix)]
+        return len(matches) == 1 and len(prefix) >= data['minimum'].get(matches[0], 7)
     try:
         result = subprocess.run(
             ['git', 'merge-base', '--is-ancestor', sha, head],

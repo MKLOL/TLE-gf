@@ -55,6 +55,11 @@ async def check_http():
                 return body
 
         try:
+            bot.deployment_ready = False
+            await request('POST', f'/v1/complaints/{cid}/resolve', 503,
+                          json={'resolution': 'unready', 'commit_url': COMMIT})
+            assert db.get_complaint(cid).resolved_at is None
+            bot.deployment_ready = True
             await request('GET', '/v1/complaints', 401, headers={})
             await request('GET', '/v1/complaints?token=' + token, 401, headers={})
             await request('GET', '/v1/complaints', 401,

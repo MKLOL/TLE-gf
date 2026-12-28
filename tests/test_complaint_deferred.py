@@ -140,6 +140,22 @@ class TestApiResolveIsQueued:
 
 
 class TestReleaseOnDeploy:
+    def test_unready_candidate_never_releases_notifications(self, env):
+        db, bot, cid = env
+        bot.deployment_ready = False
+        candidate = _service(db, bot, {SHA})
+        _resolve_via_api(candidate, cid)
+        assert asyncio.run(candidate.release_deployed()) == 0
+        bot.deployment_ready = True
+        fallback = _service(db, bot, set())
+        assert asyncio.run(fallback.release_deployed()) == 0
+        assert db.get_complaint(cid).notification_status == 'queued'
+        bot.channel.send.assert_not_awaited()
+        healthy = _service(db, bot, {SHA})
+        assert asyncio.run(healthy.release_deployed()) == 1
+        asyncio.run(healthy.retry_notifications())
+        bot.channel.send.assert_awaited_once()
+
     def test_released_once_the_commit_is_running(self, env):
         """Resolve first (fix not running), restart with the fix, release."""
         db, bot, cid = env

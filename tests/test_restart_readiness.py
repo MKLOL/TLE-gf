@@ -84,3 +84,31 @@ def test_control_commands_wait_for_startup(boot, monkeypatch, restart):
     exit_bot.assert_called_once_with(42 if restart else 0)
     if restart:
         boot.db.kvs_set.assert_called_once_with('restart_message', '8:9')
+
+
+def test_invalid_image_never_signals_readiness(boot, monkeypatch, tmp_path):
+    monkeypatch.setenv('TLE_RELEASE_FILE', str(tmp_path / 'missing.json'))
+    with pytest.raises(RuntimeError, match='release metadata'):
+        run(boot)
+    boot.init.assert_not_awaited()
+    boot.bot.close.assert_awaited_once()
+    assert not boot.bot.deployment_ready and not boot.ready.exists()
+
+
+def test_command_sync_failure_cannot_start_notification_worker(boot):
+    boot.bot.tree.sync.side_effect = CommandSyncFailure()
+    with pytest.raises(CommandSyncFailure):
+        run(boot)
+    boot.complaints.start.assert_not_called()
+    assert not boot.bot.deployment_ready
+
+
+def test_http_binds_before_ready_but_does_not_imply_readiness(boot):
+    async def on_sync():
+        boot.http.start.assert_awaited_once()
+        assert not boot.bot.deployment_ready
+        return []
+
+    boot.bot.tree.sync.side_effect = on_sync
+    run(boot)
+    assert boot.bot.deployment_ready

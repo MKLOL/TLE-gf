@@ -65,6 +65,29 @@ async def _send_alert(channel, message_id, text):
                  nonce=f'rst-{message_id}', timeout=8)
 
 
+async def report_preparation_failure(channel, message, stage, revision):
+    """Notify the requesting channel without exposing arbitrary build output."""
+    reason = {
+        'fetch': 'Could not update the Git checkout.',
+        'build': 'The image build failed.',
+        'test': 'The new image failed its startup checks.',
+        'timeout': 'The update timed out after 12 minutes.',
+        'control': 'Could not confirm the update with the supervisor.',
+    }.get(stage, 'Could not prepare the update.')
+    text = f'{reason} The current bot is still running.'
+    if _SHA.fullmatch(revision):
+        text += f' Please check {_link(revision)} and the deployment logs.'
+    try:
+        await _send_alert(channel, message.id, text)
+    except Exception:
+        logger.exception('Could not send update failure alert in channel %s', channel.id)
+    try:
+        await asyncio.wait_for(message.edit(content=text, allowed_mentions=discord.AllowedMentions.none()),
+                               timeout=6)
+    except Exception:
+        logger.exception('Could not edit restart message in channel %s', channel.id)
+
+
 async def _report(bot, channel_id, message_id, degraded):
     channel = bot.get_channel(channel_id)
     if channel is None:
