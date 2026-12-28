@@ -90,9 +90,24 @@ class BlitzStore(CompetitionStore):
                                         [(match.id, match.channel_id, line) for line in feed])
         match.revision = revision
 
-    def pending_feed(self, limit=50):
+    def pending_feed(self, limit=50, *, after=0):
         return self.connection.execute(
-            'SELECT id, match_id, channel_id, text FROM blitz_feed_outbox ORDER BY id LIMIT ?', (limit,)).fetchall()
+            'SELECT id, match_id, channel_id, text FROM blitz_feed_outbox '
+            'WHERE id>? ORDER BY id LIMIT ?', (after, limit)).fetchall()
+
+    def feed_window(self):
+        """Page past blocked threads without holding a DB cursor during Discord I/O."""
+        last, = self.connection.execute('SELECT MAX(id) FROM blitz_feed_outbox').fetchone()
+        after = 0
+        while last and after < last:
+            rows = self.pending_feed(after=after)
+            if not rows:
+                return
+            for row in rows:
+                if row[0] > last:
+                    return  # New arrivals belong to the next pass.
+                yield row
+            after = rows[-1][0]
 
     def ack_feed(self, row_id):
         with self.connection:

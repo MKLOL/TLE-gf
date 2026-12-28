@@ -224,12 +224,16 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
     async def publish_feed(self):
         """Post queued submission and solve messages in order, one per line."""
         blocked = set()
-        for row_id, match_id, channel_id, text in self.store.pending_feed():
+        remaining = 50
+        for row_id, match_id, channel_id, text in self.store.feed_window():
+            if not remaining:
+                break
             if channel_id in blocked or self._publish_retry_at.get(f'feed:{channel_id}', 0) > time.monotonic():
                 continue  # Keep each channel's messages in order behind a failed send.
             if text.startswith('New **[') and timing.delivering(self.store.get(match_id)):
                 blocked.add(channel_id)  # Don't link a replacement before its board is visible.
                 continue
+            remaining -= 1
             try:
                 channel = self.bot.get_channel(channel_id) or await self.bot.fetch_channel(channel_id)
                 mentions = discord.AllowedMentions.none()
@@ -247,11 +251,14 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
                     await channel.send(text, allowed_mentions=mentions, suppress_embeds=True, nonce=nonce)
             except discord.NotFound:
                 pass  # The channel or thread is gone; drop its messages.
-            except discord.HTTPException:
+            except Exception:
+                # Transport timeouts and rendering failures must stay local
+                # to the affected thread, just like rejected Discord sends.
                 blocked.add(channel_id)
                 self._publish_retry_at[f'feed:{channel_id}'] = time.monotonic() + 30
                 self.logger.warning('Could not post Blitz feed for %s; retrying', match_id, exc_info=True)
                 continue
+            self._publish_retry_at.pop(f'feed:{channel_id}', None)
             self.store.ack_feed(row_id)
 
     async def poll_game(self, saved):
