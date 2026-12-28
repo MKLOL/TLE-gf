@@ -1,6 +1,5 @@
 import argparse
 import asyncio
-import distutils.util
 import logging
 import sys
 from logging.handlers import TimedRotatingFileHandler
@@ -20,10 +19,9 @@ from matplotlib import pyplot as plt
 
 from tle import constants
 from tle.cog_loader import load_cogs
-# Initialize codeforces_common before discord_common imports codeforces_api.
-from tle.util.startup import initialize_bot
 from tle.util import discord_common, font_downloader
 from tle.util.complaint_http import ComplaintHttpServer
+from tle.util.startup import initialize_bot
 
 
 

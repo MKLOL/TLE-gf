@@ -11,7 +11,6 @@ import time
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 import aiohttp
 
-from tle.util import codeforces_common as cf_common
 # Data classes, ranks, and error types live in a sibling module to keep this
 # file under the line limit. Re-export them so callers keep importing from
 # ``tle.util.codeforces_api``.
@@ -296,6 +295,10 @@ class user:
     @staticmethod
     async def info(*, handles: Sequence[str]) -> List[User]:
         """Returns a list of user info."""
+        # codeforces_common imports the ranklist cache, which needs the API
+        # types while this module is loading. Only user.info needs fix_urls.
+        from tle.util.codeforces_common import fix_urls
+
         chunks = list(user_info_chunkify(handles))
         if len(chunks) > 1:
             logger.warning(f'cf.info request with {len(handles)} handles,'
@@ -316,7 +319,7 @@ class user:
             result += [make_from_dict(User, user_dict) for user_dict in resp]
             count += len(chunk)
         logger.info(f"user.info was called for {count} entries and {len(result)} User objects could be created.")
-        return [cf_common.fix_urls(user) for user in result]
+        return [fix_urls(user) for user in result]
 
     @staticmethod
     def correct_rating_changes(*, resp):
