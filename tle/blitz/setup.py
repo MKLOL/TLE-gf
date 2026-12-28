@@ -79,7 +79,7 @@ class BlitzDraft:
     def reset(self):
         self.options = deepcopy(self.initial)
 
-    def check(self, interaction, *, editing=False):
+    def check(self, interaction, *, editing=False, displayed=None):
         if interaction.guild_id != self.guild_id or interaction.user.id != self.owner_id:
             command = '/blitz practice' if self.kind == 'practice' else '/blitz custom'
             raise BlitzError(f'This setup belongs to another player. Run {command} to open your own menu.')
@@ -87,12 +87,14 @@ class BlitzDraft:
             raise BlitzError('This setup is closed or expired. Run the command again for a new menu.')
         if editing and self.code:
             raise BlitzError(f'This setup already created {self.code}. Press {self.publish_label} again to open it.')
+        if displayed is not None and displayed != (self.options, self.players):
+            raise BlitzError('These settings have changed. Reopen the setup and review it before confirming.')
 
-    async def publish(self, interaction):
+    async def publish(self, interaction, *, displayed=None):
         self.check(interaction)
         await interaction.response.defer(ephemeral=True)
         async with self.lock:
-            self.check(interaction)
+            self.check(interaction, displayed=displayed)
             self.validate()
             async with self.cog.competitions.lock(self.guild_id):
                 if self.code:
@@ -147,11 +149,11 @@ class PracticeDraft(BlitzDraft):
         prefs['blitz_practice'] = self.options
         self.cog.store.save_setup_prefs(self.guild_id, self.owner_id, prefs)
 
-    async def publish(self, interaction):
+    async def publish(self, interaction, *, displayed=None):
         self.check(interaction)
         await interaction.response.defer(ephemeral=True)
         async with self.lock:
-            self.check(interaction)
+            self.check(interaction, displayed=displayed)
             self.validate()
             args = self.guild_id, self.channel_id, self.owner_id
             service = self.cog.competitions
@@ -207,6 +209,9 @@ class BlitzSetup(discord.ui.LayoutView):
     def __init__(self, draft):
         super().__init__(timeout=900)
         self.draft = draft
+        # Multiple private menus can share one draft. A failed edit can also
+        # leave older settings visible on Discord.
+        self.displayed = deepcopy((draft.options, draft.players))
         o, config = draft.options, draft.options['blitz']
         self.box = discord.ui.Container(accent_color=rules.ACCENT)
         if draft.kind == 'practice':
@@ -239,7 +244,9 @@ class BlitzSetup(discord.ui.LayoutView):
         return True
 
     async def refresh(self, interaction):
-        await deliver(interaction.response.edit_message, BlitzSetup(self.draft), edit=True)
+        updated = BlitzSetup(self.draft)
+        await deliver(interaction.response.edit_message, updated, edit=True)
+        self.displayed = updated.displayed
 
     async def choose(self, interaction, setting, value):
         draft = self.draft
@@ -259,7 +266,7 @@ class BlitzSetup(discord.ui.LayoutView):
         if action not in ('publish', 'custom', 'reset', 'cancel'):
             raise BlitzError('Custom Blitz games are unrated.')
         if action == 'publish':
-            return await d.publish(interaction)
+            return await d.publish(interaction, displayed=self.displayed)
         async with d.lock:
             d.check(interaction, editing=True)
             if action == 'cancel':
