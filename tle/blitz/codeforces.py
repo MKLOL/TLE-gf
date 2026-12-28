@@ -43,6 +43,31 @@ def cached_pool():
                       (c._asdict() for c in cache.contest_cache.contests))
 
 
+def usable_submission(sub, *, scoring):
+    """A missing problem or author must not silently discard a player's AC."""
+    problem = sub.get('problem')
+    if not isinstance(problem, dict):
+        return False
+    if not all(isinstance(problem.get(k), str) and problem[k] for k in ('index', 'name')):
+        return False
+    # Non-contest problemsets such as acmsguru have no contestId.
+    if type(problem.get('contestId')) is not int and not problem.get('problemsetName'):
+        return False
+    if not scoring:
+        return True  # Only the problem identity matters for the initial pool.
+    author = sub.get('author')
+    members = author.get('members') if isinstance(author, dict) else None
+    if not isinstance(members, list) or not members:
+        return False
+    if not all(isinstance(m, dict) and isinstance(m.get('handle'), str) and m['handle']
+               for m in members):
+        return False
+    # Codeforces may omit verdict while a submission is queued.
+    verdict, tests = sub.get('verdict'), sub.get('passedTestCount')
+    return ((verdict is None or isinstance(verdict, str) and bool(verdict))
+            and (tests is None or type(tests) is int))
+
+
 class CodeforcesClient:
     def __init__(self, *, session=None, pace=2.1):
         self.session = session
@@ -122,10 +147,12 @@ class CodeforcesClient:
             if not isinstance(page, list):
                 raise BlitzError('Could not verify the submission history. Retrying shortly.')
             for sub in page:
-                if (not isinstance(sub, dict) or not isinstance(sub.get('id'), int)
-                        or not isinstance(sub.get('creationTimeSeconds'), int)):
+                if (not isinstance(sub, dict) or type(sub.get('id')) is not int
+                        or type(sub.get('creationTimeSeconds')) is not int):
                     raise BlitzError('Could not verify the submission history. Retrying shortly.')
                 if since is None or sub['creationTimeSeconds'] >= since:
+                    if not usable_submission(sub, scoring=since is not None):
+                        raise BlitzError('Could not verify the submission history. Retrying shortly.')
                     collected[sub['id']] = sub
             if (len(page) < count or
                     (since is not None and page[-1].get('creationTimeSeconds', 0) < since)):

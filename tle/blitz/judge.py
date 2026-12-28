@@ -91,6 +91,7 @@ def skip(match, user_id, index, now):
         raise BlitzError('That problem has already closed. Check the current board.')
     if now >= match.ends_at:
         raise BlitzError('Time is up. Waiting for the final verdicts.')
+    match.context.pop('queued_attempts', None)
     match.events.append(dict(square=LETTERS[index], team=None, points=0, time=now,
                              problem=tile.problem.key, rating=tile.problem.rating, action='skip'))
     if len(match.events) == len(match.blitz['ratings']):
@@ -138,6 +139,30 @@ def open_after_break(match, now):
     return True
 
 
+def ordered_attempts(match, tile, submissions, now):
+    """Reconcile the current poll with submissions still awaiting judgment."""
+    rows = {}
+    queued = match.context.pop('queued_attempts', {})
+    if queued.get('problem') == tile.problem.key:
+        for sid, stamp, side, verdict, tests in queued['rows']:
+            rows[sid] = side, dict(id=sid, creationTimeSeconds=stamp, verdict=verdict,
+                                   passedTestCount=tests)
+    for sub in submissions:
+        if 'id' not in sub or submission_key(sub) != tile.problem.key:
+            continue
+        if len(sub.get('author', {}).get('members', [])) != 1:
+            continue
+        if side := submission_team(match, sub):
+            rows[sub['id']] = side, sub
+    # A pause may since have invalidated an attempt in the grace window.
+    eligible = []
+    for side, row in rows.values():
+        stamp = row.get('creationTimeSeconds', 0)
+        if tile.available_at <= stamp < match.ends_at and stamp <= now and not timing.excluded(match, stamp):
+            eligible.append((side, row))
+    return sorted(eligible, key=lambda row: (row[1]['creationTimeSeconds'], row[1]['id']))
+
+
 def apply(match, submissions, now, grace, observed_before, *, verdicts=None):
     if timing.paused(match) or timing.delivering(match):
         return False
@@ -156,20 +181,17 @@ def apply(match, submissions, now, grace, observed_before, *, verdicts=None):
         # Live polls supply the full history. The private simulator only sends
         # newly judged moves. Build a new counter so Undo keeps the old tile.
         wrong = Counter(tile.blitz_wrong) if match.demo else Counter()
-        unique = {s['id']: s for s in submissions if 'id' in s}
-        for s in sorted(unique.values(), key=lambda sub: (sub.get('creationTimeSeconds', 0), sub['id'])):
-            stamp = s.get('creationTimeSeconds', 0)
-            if not tile.available_at <= stamp < match.ends_at or stamp > cutoff:
-                continue
-            if timing.excluded(match, stamp):
-                continue
-            if submission_key(s) != tile.problem.key or len(s.get('author', {}).get('members', [])) != 1:
-                continue
-            side = submission_team(match, s)
-            if not side:
-                continue
-            if s.get('verdict') in (None, 'TESTING'):
+        attempts = ordered_attempts(match, tile, submissions, now)
+        for pos, (side, s) in enumerate(attempts):
+            stamp = s['creationTimeSeconds']
+            if stamp > cutoff or s.get('verdict') in (None, 'TESTING'):
                 pending = True
+                if not match.demo:
+                    # A partial poll must not erase an earlier pending verdict
+                    # or a later AC waiting behind it. Persist only scoring data.
+                    match.context['queued_attempts'] = dict(problem=tile.problem.key, rows=[
+                        [row['id'], row['creationTimeSeconds'], owner, row.get('verdict'), row.get('passedTestCount')]
+                        for owner, row in attempts[pos:]])
                 if match.context.get('kind') == 'challenge':
                     match.context['pending_at'] = stamp
                 break  # A later, faster verdict cannot steal this problem.
