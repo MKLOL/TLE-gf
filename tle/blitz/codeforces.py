@@ -1,0 +1,133 @@
+"""Anonymous, paced Codeforces reads. No passwords or judge account writes."""
+import asyncio
+import time
+
+import aiohttp
+
+from tle.util import codeforces_common
+
+from .model import BlitzError, Problem
+
+# Contests whose problems are not normal rated rounds, by name. The same list
+# TLE's ;gitgud uses, so April Fools, Kotlin, marathon, and similar rounds never
+# reach a board even though Codeforces gives their problems a rating.
+NONSTANDARD_CONTEST_WORDS = ('wild', 'fools', 'unrated', 'surprise', 'unknown', 'friday', 'q#',
+                             'testing', 'marathon', 'kotlin', 'onsite', 'experimental', 'abbyy', 'icpc')
+
+
+def standard_contest(contest):
+    name = contest.get('name', '').lower()
+    return contest.get('phase') == 'FINISHED' and not any(word in name for word in NONSTANDARD_CONTEST_WORDS)
+
+
+def rated_pool(problems, contests):
+    """Apply the same rating and contest filters to both sources."""
+    started = {c['id']: c.get('startTimeSeconds') or 0 for c in contests if standard_contest(c)}
+    pool = [Problem.from_api(p) for p in problems
+            if p.get('contestId') in started and p.get('rating')
+            and p.get('type') == 'PROGRAMMING'
+            and not any(tag.startswith('*') for tag in p.get('tags', []))]
+    pool.sort(key=lambda p: started[p.contest_id])
+    return pool
+
+
+def cached_pool():
+    # Running inside TLE, share its last successful problemset refresh. The
+    # API fallback handles cold starts and expired caches.
+    cache = codeforces_common.cache2
+    if not cache or not cache.problem_cache.problems_last_cache:
+        return []
+    if time.time() - cache.problem_cache.problems_last_cache > 6 * 3600:
+        return []
+    return rated_pool((p._asdict() for p in cache.problem_cache.problems),
+                      (c._asdict() for c in cache.contest_cache.contests))
+
+
+class CodeforcesClient:
+    def __init__(self, *, session=None, pace=2.1):
+        self.session = session
+        self._own_session = session is None
+        self._lock = asyncio.Lock()
+        self._inflight = asyncio.Semaphore(3)
+        self._pool_lock = asyncio.Lock()
+        self._next_request = 0.0
+        self.pace = pace
+        self._problems = None
+        self._cache_time = 0
+
+    async def close(self):
+        if self.session and self._own_session:
+            await self.session.close()
+
+    async def query(self, method, **params):
+        if self.session is None:
+            self.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=35))
+        for attempt in range(3):
+            try:
+                # Space request starts even across games. A stalled response
+                # need not hold the pacing lock during its entire timeout.
+                async with self._inflight:
+                    async with self._lock:
+                        await asyncio.sleep(max(0, self._next_request - time.monotonic()))
+                        self._next_request = time.monotonic() + self.pace
+                    async with self.session.get('https://codeforces.com/api/' + method,
+                                                params=dict(params, lang='en')) as response:
+                        if response.status == 429 or response.status >= 500:
+                            raise aiohttp.ClientError('Codeforces is temporarily busy')
+                        if response.status not in (200, 400):
+                            raise BlitzError('Codeforces is unavailable right now. Please try again later.')
+                        data = await response.json()
+                if not isinstance(data, dict) or 'status' not in data:
+                    raise aiohttp.ClientError('Invalid Codeforces response')
+                if data['status'] == 'OK' and data.get('result') is not None:
+                    return data['result']
+                comment = str(data.get('comment', ''))
+                if 'limit' in comment.lower():
+                    raise aiohttp.ClientError('Codeforces request limit')
+                if 'not found' in comment.lower() or 'invalid handle' in comment.lower():
+                    raise BlitzError('Codeforces could not find one of those handles. Check the spelling.')
+                raise BlitzError('Codeforces could not complete that request. Please try again shortly.')
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as exc:
+                if isinstance(exc, BlitzError):
+                    raise
+                if attempt == 2:
+                    raise BlitzError('Codeforces is not responding. Please retry shortly. Active matches will retry automatically.') from exc
+                await asyncio.sleep(2 ** (attempt + 1))
+
+    async def problems(self):
+        async with self._pool_lock:
+            if self._problems is not None and time.monotonic() - self._cache_time < 3600:
+                return list(self._problems)
+            pool = cached_pool()
+            if not pool:
+                result = await self.query('problemset.problems')
+                contests = await self.query('contest.list', gym='false')
+                pool = rated_pool(result['problems'], contests)
+            if not pool:
+                raise BlitzError('Codeforces returned an empty problem list. Retrying shortly.')
+            self._problems, self._cache_time = pool, time.monotonic()
+            return list(pool)
+
+    async def history(self, handle, since=None):
+        """Page until the complete relevant time window has been read.
+
+        Never use just the latest N submissions: long histories matter for
+        eligibility, and a busy player must not lose a solve after an outage.
+        """
+        count = 10000 if since is None else 100
+        offset = 1
+        collected = {}
+        while True:
+            page = await self.query('user.status', handle=handle, **{'from': offset, 'count': count})
+            if not isinstance(page, list):
+                raise BlitzError('Could not verify the submission history. Retrying shortly.')
+            for sub in page:
+                if (not isinstance(sub, dict) or not isinstance(sub.get('id'), int)
+                        or not isinstance(sub.get('creationTimeSeconds'), int)):
+                    raise BlitzError('Could not verify the submission history. Retrying shortly.')
+                if since is None or sub['creationTimeSeconds'] >= since:
+                    collected[sub['id']] = sub
+            if (len(page) < count or
+                    (since is not None and page[-1].get('creationTimeSeconds', 0) < since)):
+                return list(collected.values())
+            offset += count

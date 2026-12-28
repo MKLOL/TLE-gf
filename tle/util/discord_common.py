@@ -238,6 +238,10 @@ class TleHelp(commands.DefaultHelpCommand):
         await self._send_help_pages(tuple(self.paginator.pages))
 
     async def send_group_help(self, group):
+        renderer = self._compact_help_extra(group, 'rich_help', from_root=True)
+        if renderer is not None:
+            await renderer(self.context, group)
+            return
         compact = self._compact_help_extra(group, 'compact_help')
         if compact is not None:
             await self.get_destination().send(compact)
@@ -245,6 +249,10 @@ class TleHelp(commands.DefaultHelpCommand):
         await super().send_group_help(group)
 
     async def send_command_help(self, command):
+        renderer = self._compact_help_extra(command, 'rich_help', from_root=True)
+        if renderer is not None:
+            await renderer(self.context, command)
+            return
         renderer = self._compact_help_extra(
             command, 'compact_command_help', from_root=True)
         if renderer is not None:
