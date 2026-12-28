@@ -229,7 +229,10 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
             if not remaining:
                 break
             if channel_id in blocked or self._publish_retry_at.get(f'feed:{channel_id}', 0) > time.monotonic():
-                continue  # Keep each channel's messages in order behind a failed send.
+                # A different thread's send can outlast this cooldown. Defer
+                # the whole channel so a newer line never overtakes the first.
+                blocked.add(channel_id)
+                continue
             if text.startswith('New **[') and timing.delivering(self.store.get(match_id)):
                 blocked.add(channel_id)  # Don't link a replacement before its board is visible.
                 continue

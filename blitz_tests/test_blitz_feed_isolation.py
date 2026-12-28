@@ -1,4 +1,5 @@
 """An unavailable thread must not prevent other games from posting results."""
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -69,3 +70,22 @@ async def test_replacement_waiting_for_board_does_not_block_other_channels(monke
         channel.send.assert_awaited_once()
         assert channel.send.await_args.args == ('other channel',)
         assert len(cog.store.pending_feed(100)) == 51
+
+
+async def test_expiring_cooldown_cannot_reorder_feed_mid_pass(monkeypatch, tmp_path):
+    bot, cog, _, _ = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        async def slow_send(*args, **kwargs):
+            cog._publish_retry_at['feed:88'] = time.monotonic() - 1
+
+        waiting = SimpleNamespace(send=AsyncMock())
+        other = SimpleNamespace(send=AsyncMock(side_effect=slow_send))
+        monkeypatch.setattr(bot, 'get_channel', {88: waiting, 99: other}.get)
+        match = enqueue(cog, 88, ['first'])
+        enqueue(cog, 99, ['other'])
+        cog.store.save(match, feed=['second'], publish=False)
+        cog._publish_retry_at['feed:88'] = time.monotonic() + 10
+        await cog.publish_feed()
+        waiting.send.assert_not_awaited()
+        await cog.publish_feed()
+        assert [call.args[0] for call in waiting.send.await_args_list] == ['first', 'second']
