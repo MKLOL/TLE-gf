@@ -1,0 +1,13 @@
+[Unit]
+Description=Back up and verify TLE-gf user and Blitz databases
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/tle-gf
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ExecStart=/usr/bin/python3 -I /opt/tle-gf/.service/snapshot.py
+ExecStart=/usr/bin/python3 -I /opt/tle-gf/.service/snapshot.py --verify-only

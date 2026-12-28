@@ -1,0 +1,41 @@
+# The stable host supervisor supplies these values in a private, non-secret file.
+services:
+  bot:
+    image: "${TLE_IMAGE:?staged release required}"
+    container_name: "${TLE_CONTAINER:?container name required}"
+    pull_policy: never
+    restart: "no"
+    init: true
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 8s
+    command: ["bash", "-c", "set -a; source /run/secrets/environment || exit 1; set +a; exec python -m tle"]
+    environment:
+      TLE_CONTROL_DIR: /run/tle
+      TLE_READY_FILE: /run/tle/ready
+      TLE_RUNNING_REVISION: "${TLE_RUNNING_REVISION:?revision required}"
+      TLE_FAILED_REVISIONS: "${TLE_FAILED_REVISIONS:-}"
+    ports:
+      - "${TLE_LISTEN:?listen address required}:8080"
+    volumes:
+      - "${TLE_ROOT:?}/data:/app/data"
+      - "${TLE_ROOT:?}/logs:/app/logs"
+      - "${TLE_ROOT:?}/extra/pillboard_exports:/app/extra/pillboard_exports"
+      - "${TLE_ROOT:?}/environment:/run/secrets/environment:ro"
+      - "${TLE_ATTEMPT:?}:/run/tle"
+    tmpfs:
+      # A Queens recording and its decoded timer strip may coexist.
+      - /tmp:mode=1777,size=1g
+    healthcheck:
+      test: ["CMD", "test", "-f", "/run/tle/ready"]
+      interval: 5s
+      timeout: 3s
+      start_period: 300s
+      retries: 3
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"

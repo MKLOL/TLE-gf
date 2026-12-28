@@ -30,6 +30,9 @@ COPY extra/fonts.conf extra/fonts-color.conf extra/
 COPY deploy/smoke.py deploy/
 COPY tle/ tle/
 COPY release.json ./
+# Extraction and metadata generation may run under the supervisor's umask 077.
+# Keep the application root-owned while allowing the bot to read its code.
+RUN chmod -R a+rX tle deploy extra/*.conf release.json
 ARG TLE_REVISION
 LABEL org.opencontainers.image.revision="${TLE_REVISION}"
 USER 1000:1000

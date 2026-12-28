@@ -73,12 +73,9 @@ class ComplaintService:
         self._worker = None
         self._is_deployed = is_deployed
         self._released_this_run = False
-        # Captured now, at cog load, not on first use: a `git pull` while the
-        # bot is up moves HEAD but not the loaded code, so the SHA must be
-        # read before anyone can have pulled. None means it cannot be known
-        # here (no git, no repository — the Dockerfile copies the tree
-        # without ``.git``); every API resolution then stays queued, and that
-        # is said once per process at WARNING so it does not go unnoticed.
+        # Capture the image's release SHA or the native checkout's HEAD at
+        # cog load. The host branch can advance while this process still
+        # serves the old code. An unknown revision cannot authorize delivery.
         self._head = head if head is not None else git_state.current_head()
         if self._head is None:
             logger.warning('Cannot determine the running commit; API '
@@ -115,10 +112,9 @@ class ComplaintService:
                       defer_notification=False):
         """Resolve a complaint; notify now, or queue until the fix is deployed.
 
-        The API resolves from a checkout that has merely been pushed, so its
-        notifications are deferred: telling someone their problem is fixed
-        while the bot still runs the old code is worse than telling them
-        late. A Discord admin resolving by hand keeps the immediate path.
+        API callers may resolve a complaint before the fix reaches the bot.
+        Release the notification only after a ready deployment includes the
+        commit. A new manual Discord resolution keeps its immediate path.
         """
         resolution, commit_url = validate_resolution(resolution, commit_url)
         async with self._lock:
@@ -185,10 +181,9 @@ class ComplaintService:
         row = self.db.get_complaint(complaint_id)
         if row is None or row.resolved_at is None:
             return
-        # 'queued' is the one status this must never send from: only
-        # release_deployed may move it on, and only after verifying the
-        # commit is running. A repeated resolve — from the API or a Discord
-        # admin — therefore cannot leak the notification out early.
+        # Both resolve() and release_deployed() check the ready revision
+        # before releasing a queued notification. Never bypass that check
+        # when a client or Discord admin repeats a resolution.
         if row.notification_status in ('sent', 'queued'):
             return
         try:
@@ -207,11 +202,10 @@ class ComplaintService:
     async def release_deployed(self):
         """Hand queued notifications to the worker once their commit runs.
 
-        Checked against ``git`` in the bot's own checkout, the same way
-        ``;meta git`` reports it. HEAD cannot change without a restart, so
-        this runs once per process; a fix pushed but not yet deployed simply
-        stays queued until the next restart that has it. Returns how many
-        were released.
+        The worker checks full ancestry once after startup succeeds, using
+        the image manifest or Git with the saved native SHA. A fallback
+        release can notify only for commits present in its own history.
+        Return the number released.
         """
         released = 0
         for row in self.db.queued_complaint_notifications():

@@ -1,4 +1,7 @@
-# TLE-gf systemd restart recovery
+# TLE-gf native systemd restart recovery
+
+For the production Compose controller, see [Docker.md](../Docker.md). The
+instructions below cover the native Python fallback.
 
 The systemd unit runs `/opt/tle-gf/service-run.sh` as `ubuntu`, with
 `Restart=on-failure` and `KillMode=control-group`. Use the existing virtual

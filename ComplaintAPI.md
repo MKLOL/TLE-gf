@@ -23,7 +23,8 @@ If delivery fails, the token is revoked. Tokens survive bot restarts, expire,
 and stop working when their issuer leaves or loses admin access. Every request
 checks the issuer's current cached Discord membership/roles (fetching on cache
 miss); writes recheck authorization after waiting for the mutation lock.
-The API refuses requests while the bot is disconnected.
+The shared listener returns HTTP 503 during startup until the bot passes
+its readiness checks. It also refuses requests while Discord is disconnected.
 
 Complaint commands:
 
@@ -50,25 +51,41 @@ An already delivered resolution is not sent again on normal retries. Delivery
 is at least once across process crashes: a crash after Discord accepts a reply
 but before its receipt is saved can cause a duplicate.
 
-**Resolutions made through the HTTP API do not notify immediately.** A pushed
-commit is not a deployed one, so the API parks the notification with
-`notification_status: queued`. The bot records the commit it started on
-(`git rev-parse HEAD` in its own checkout, read when the cog loads, the same
-place `;meta git` reads) and releases a queued notification only when its
-commit is an ancestor of that SHA — checked at every start for everything
-queued, and at resolve time (including an identical repeat of the resolve) so
-a fix the bot already runs is not made to wait for another restart. A
-`git pull` without a restart changes nothing, because the comparison is
-against the SHA the process started on, not live HEAD. A fix that is pushed
-but not yet deployed stays queued across restarts until one runs it.
-Repeating the resolve, from the API or from Discord, never sends a queued
-notification early; reopening discards it. `;complain resolve` in Discord
-keeps notifying immediately.
+## When authors hear about a fix
 
-If the bot runs from a tree without `.git` (the Dockerfile copies the source
-and `.dockerignore` drops `.git/`), the running commit cannot be determined:
-every API resolution then stays queued and the bot logs one warning per start
-saying so. Run it from a git checkout, as `run.sh` does.
+An HTTP resolution starts with `notification_status` set to `queued`. Once
+the bot is ready, it releases the notification if the running revision is
+the linked commit or a descendant of it. The bot checks at resolution time,
+on an identical repeat request and after each successful startup. A fix
+already in the running release can notify immediately.
+
+Pushing a commit or updating the server checkout leaves the queue unchanged.
+If a candidate fails startup and the bot returns to an older release, fixes
+missing from that release stay queued. Reopening the complaint discards the
+pending notification. A new Discord resolution through `;complain resolve`
+still notifies immediately. Repeating an existing queued resolution in
+Discord cannot bypass the deployment check.
+
+### How the bot identifies the running revision
+
+- **Compose** packages a release manifest with each image. The manifest
+  records the exact commit, build-time branch, five most recent commit
+  summaries and full ancestry, including merged branches. The container
+  reads it from `TLE_RELEASE_FILE` without a Git checkout. Missing or
+  invalid metadata, including a mismatch with `TLE_RUNNING_REVISION`,
+  prevents the candidate from reaching readiness.
+- **Native installations** capture `git rev-parse HEAD` when the complaint
+  service loads and check ancestry against that saved SHA. Without a
+  usable checkout, the bot logs a warning and API notifications stay queued.
+
+Use `;meta git` to check the release. In Compose, it shows the branch and
+history recorded in the image, even if the host branch has advanced or the
+bot has fallen back to a prior image. A detached build can show `HEAD`.
+In a native installation the command reads the current checkout, which can
+move ahead of the loaded code after a manual pull.
+
+Use the full commit SHA whenever possible. An unknown or ambiguous
+abbreviation cannot release a notification.
 
 ## HTTP contract
 
@@ -190,8 +207,10 @@ Environment settings:
 | `COMPLAINT_API_HOST` | `0.0.0.0` | Listening interface; accepts remote IPv4 connections. |
 | `COMPLAINT_API_PORT` | `8080` | TCP port, 1–65535. |
 
-Docker's existing host-network setup uses the same defaults. With bridge
-networking, publish the container's API port with `-p 8080:8080`.
-`--nodb` disables HTTP and notification
-workers. Shutdown closes the HTTP listener and cancels the notification worker.
+With Compose, the host supervisor supplies `TLE_LISTEN` to publish the
+container's port 8080. For a host-local reverse proxy, bind the published
+port to loopback and keep the listener inside the container on `0.0.0.0`.
+
+`--nodb` disables HTTP and notification workers. Shutdown closes the HTTP
+listener and cancels the notification worker.
 The server uses aiohttp, already installed as a discord.py dependency.
