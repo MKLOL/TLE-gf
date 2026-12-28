@@ -228,7 +228,9 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
                 if '**AC**' in text and '<@' in text:
                     # Only the actual duel roster can be pinged, even on a retried post.
                     mentions.users = [discord.Object(id=uid) for uid in duel_users(self.store.get(match_id))]
-                nonce = f'feed-{match_id}-{row_id}'
+                # AUTOINCREMENT is unique across matches and stable on retry.
+                # Even the largest SQLite row ID fits Discord's 25-char limit.
+                nonce = f'feed-{row_id}'
                 match = self.store.get(match_id) if text.startswith('**') else None
                 if duel_users(match) and match.state == 'finished' and text == final_line(match):
                     table = Board.snapshot(match, False, ranks=board_ranks(self, match))

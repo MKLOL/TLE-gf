@@ -1,8 +1,10 @@
 """Real Discord handlers and saved game revisions, with simulated network failures."""
 import asyncio
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import discord
 import pytest
 
 from blitz_tests.helpers import click, text
@@ -14,6 +16,25 @@ from tle.blitz.model import BlitzError
 from tle.blitz.store import BlitzStore
 
 pytestmark = pytest.mark.asyncio
+
+
+async def test_feed_nonce_is_short_unique_and_stable_on_retry(monkeypatch, tmp_path):
+    bot, cog, channel, people = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        game, _, thread = await duel(bot, cog, channel, people, monkeypatch)
+        error = discord.HTTPException(SimpleNamespace(status=503, reason='Unavailable'), 'Retry')
+        thread.send = AsyncMock(side_effect=[error, None, None])
+        cog.store.save(cog.store.get(game.id), publish=False, feed=['first', 'second'])
+        await cog.publish_feed()
+        assert len(cog.store.pending_feed()) == 2
+        cog._publish_retry_at.clear()
+        await cog.publish_feed()
+        attempts = thread.send.await_args_list
+        assert [call.args[0] for call in attempts] == ['first', 'first', 'second']
+        first, retry, second = [call.kwargs['nonce'] for call in attempts]
+        assert first == retry and first != second
+        assert max(len(first), len(second)) <= 25
+        assert not cog.store.pending_feed()
 
 
 async def test_failed_reveal_survives_restart_and_charges_no_hidden_time(monkeypatch, tmp_path):
