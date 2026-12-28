@@ -1,4 +1,4 @@
-"""Report a requested restart only once the bot has finished initializing."""
+"""Keep the requesting channel informed during a bot restart."""
 import asyncio
 import datetime
 import logging
@@ -88,6 +88,21 @@ async def report_preparation_failure(channel, message, stage, revision):
         logger.exception('Could not edit restart message in channel %s', channel.id)
 
 
+async def _append_status(message, status):
+    now = datetime.datetime.now().strftime('%H:%M:%S')
+    await message.edit(content=f'{message.content}\n`{now}`: {status}',
+                       allowed_mentions=discord.AllowedMentions.none())
+
+
+async def report_restarting(message):
+    """Wait for the status edit before exiting, even when the build was cached."""
+    try:
+        await asyncio.wait_for(_append_status(message, 'Restarting now...'), timeout=6)
+    except Exception:
+        # A deleted status message or a Discord outage must not block a ready build.
+        logger.exception('Could not update restart message %s before shutdown', message.id)
+
+
 async def _report(bot, channel_id, message_id, degraded):
     channel = bot.get_channel(channel_id)
     if channel is None:
@@ -105,8 +120,7 @@ async def _report(bot, channel_id, message_id, degraded):
         except Exception:
             logger.exception('Could not send restart alert in channel %s', channel_id)
     msg = await channel.fetch_message(message_id)
-    now = datetime.datetime.now().strftime('%H:%M:%S')
-    await msg.edit(content=f'{msg.content}\n`{now}`: {status}', allowed_mentions=discord.AllowedMentions.none())
+    await _append_status(msg, status)
 
 
 async def finish_restart(bot, db, *, degraded=False):

@@ -9,7 +9,7 @@ import secrets
 import stat
 import tempfile
 
-from tle.util.restart_notice import report_preparation_failure
+from tle.util.restart_notice import report_preparation_failure, report_restarting
 
 logger = logging.getLogger(__name__)
 _TIMEOUT = 12 * 60
@@ -65,6 +65,7 @@ async def stage_restart(directory, channel, message):
         logger.exception('Could not communicate with the restart supervisor')
         stage, revision = 'control', ''
     if stage is None:
+        await report_restarting(message)
         return True
     await report_preparation_failure(channel, message, stage, revision)
     return False

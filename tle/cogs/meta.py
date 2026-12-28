@@ -120,7 +120,7 @@ class Meta(commands.Cog):
                 if not await stage_restart(control, ctx.channel, msg):
                     return
             else:
-                msg = await ctx.send(f'`{now}`: Restarting...')
+                msg = await ctx.send(f'`{now}`: Restarting now...')
             cf_common.user_db.kvs_set('restart_message', f'{ctx.channel.id}:{msg.id}')
             os._exit(RESTART)
         finally:

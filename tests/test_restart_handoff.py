@@ -1,5 +1,6 @@
 """Exercise the two-phase Discord restart using an offline fake host."""
 import asyncio
+import datetime
 import json
 import os
 import re
@@ -13,7 +14,7 @@ from tests.test_kvs import FakeKvsDb
 from tle import constants
 from tle.cogs.meta import Meta
 from tle.util import codeforces_common as cf_common
-from tle.util import restart_handoff
+from tle.util import restart_handoff, restart_notice
 
 REVISION = '8' * 40
 
@@ -59,6 +60,7 @@ async def submit(r):
     request = json.loads(r.request.read_bytes())
     assert list(request) == ['id'] and re.fullmatch('[0-9a-f]{32}', request['id'])
     assert r.request.stat().st_mode & 0o077 == 0
+    r.message.content = r.ctx.send.await_args.args[0]
     assert not task.done()
     assert r.db.kvs_get('restart_message') is None
     r.exit_bot.assert_not_called()
@@ -92,6 +94,60 @@ def test_stays_online_until_matching_ready_and_reserves_single_restart(restart):
     r.channel.send.assert_not_awaited()
 
 
+def test_timestamped_handoff_is_visible_before_exit_and_kept_after_startup(restart, monkeypatch):
+    r = restart
+    clock = Mock()
+    monkeypatch.setattr(restart_notice, 'datetime', SimpleNamespace(datetime=clock))
+    r.channel.fetch_message = AsyncMock(return_value=r.message)
+    bot = SimpleNamespace(get_channel=Mock(return_value=r.channel))
+
+    async def scenario():
+        editing, release = asyncio.Event(), asyncio.Event()
+
+        async def edit(*, content, allowed_mentions):
+            assert allowed_mentions == Mentions.none()
+            editing.set()
+            await release.wait()
+            r.message.content = content
+
+        r.message.edit.side_effect = edit
+        task, request_id = await submit(r)
+        initial = r.message.content
+        assert re.match(r'^`\d\d:\d\d:\d\d`: Preparing update', initial)
+        r.message.edit.assert_not_awaited()
+        clock.now.return_value = datetime.datetime(2026, 12, 28, 19, 5, 7)
+        reply(r, request_id)
+        await asyncio.wait_for(editing.wait(), timeout=1)
+        r.exit_bot.assert_not_called()
+        release.set()
+        await task
+        r.exit_bot.assert_called_once_with(42)
+        assert r.message.content == initial + '\n`19:05:07`: Restarting now...'
+        clock.now.return_value = datetime.datetime(2026, 12, 28, 19, 5, 33)
+        await restart_notice.finish_restart(bot, r.db)
+        assert r.message.content == initial + '\n`19:05:07`: Restarting now...\n`19:05:33`: Restart complete.'
+
+    asyncio.run(scenario())
+    r.ctx.send.assert_awaited_once()
+    r.channel.fetch_message.assert_awaited_once_with(123)
+    r.channel.send.assert_not_awaited()
+
+
+def test_failed_status_edit_does_not_block_ready_restart(restart):
+    r = restart
+    r.message.edit.side_effect = TimeoutError()
+
+    async def scenario():
+        task, request_id = await submit(r)
+        reply(r, request_id)
+        await task
+
+    asyncio.run(scenario())
+    r.message.edit.assert_awaited_once()
+    r.exit_bot.assert_called_once_with(42)
+    assert r.db.kvs_get('restart_message') == '9:123'
+
+
 @pytest.mark.parametrize('stage', ['fetch', 'build', 'test', '@everyone <@&72> private stdout'])
 def test_prepare_failure_alerts_only_configured_role_without_leaking_output(restart, stage):
     r = restart
@@ -110,7 +166,9 @@ def test_prepare_failure_alerts_only_configured_role_without_leaking_output(rest
                                                 replied_user=False)
     assert alert['content'].startswith('<@&71> ') and REVISION in alert['content']
     assert '@everyone' not in alert['content'] and 'private stdout' not in alert['content']
+    r.message.edit.assert_awaited_once()
     edit = r.message.edit.await_args.kwargs
+    assert 'Restarting now' not in edit['content']
     assert 'still running' in edit['content'] and edit['allowed_mentions'] == Mentions.none()
 
 
