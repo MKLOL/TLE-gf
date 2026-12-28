@@ -20,6 +20,42 @@ class Service:
     def lock(self, guild_id, channel_id):
         return self._locks.setdefault((guild_id, channel_id), asyncio.Lock())
 
+    @staticmethod
+    def opening_board(match):
+        """Only a missing countdown or first reveal can block the start of play."""
+        context = match.context
+        if not context.get('competition_id') or match.demo:
+            return False
+        if match.state == 'scheduled':
+            return context.get('duel_countdown') == 'ready'
+        return (match.state == 'active' and len(match.tiles) == 1 and not match.events
+                and 'paused_at' not in context and not context.get('replaced')
+                and not context.get('reroll') and bool(context.get('unpublished_problem')))
+
+    @staticmethod
+    def setup_failed(match, now):
+        """Start the grace period on a real failure. Always try again before cancelling."""
+        since = match.context.setdefault('setup_failed_since', now)
+        if now - since < 10 * 60:
+            return False
+        # Settlement will release the competition and record an unrated receipt.
+        match.state, match.finished_at, match.finish_reason = 'cancelled', now, 'setup-timeout'
+        match.last_error = 'Setup failed for 10 minutes. Please try again.'
+        match.reserve, match.tiles = [], []
+        for key in ('setup_failed_since', 'duel_countdown', 'unpublished_problem'):
+            match.context.pop(key, None)
+        return True
+
+    def opening_board_failed(self, match_id):
+        # Publishing can move the deadline and remove the reveal marker before
+        # a Discord edit raises. Only use the version actually committed.
+        match = self.store.get(match_id)
+        if not match or not self.opening_board(match):
+            return
+        first = 'setup_failed_since' not in match.context
+        if self.setup_failed(match, time.time()) or first:
+            self.store.save(match)
+
     async def begin(self, match):
         problems = await self.api.problems()
         attempts = []
@@ -30,6 +66,7 @@ class Service:
         except blitz.PoolEmpty as error:
             match.state, match.last_error = 'cancelled', str(error)
             match.finished_at, match.finish_reason = time.time(), 'problem-pool'
+        match.context.pop('setup_failed_since', None)
         self.store.save(match)
 
     def start_prepared(self, match, now):
@@ -109,11 +146,13 @@ class Service:
                 except (BlitzError, asyncio.TimeoutError, OSError) as exc:
                     message = str(exc) if isinstance(exc, BlitzError) else 'Codeforces unavailable. Retrying shortly.'
                     first_error = match.last_error != message
-                    if first_error:
-                        changed.append(match.id)
                     match.last_error = message
                     match.last_poll = time.time()
-                    self.store.save(match, publish=first_error)
+                    expired = (match.state == 'scheduled' and match.context.get('competition_id')
+                               and self.setup_failed(match, match.last_poll))
+                    if first_error or expired:
+                        changed.append(match.id)
+                    self.store.save(match, publish=first_error or expired)
             # Publish new problems immediately, before fetching the histories
             # of other matches. Final results wait for the Elo transaction.
             if updated and on_blitz_update and match.state in ('scheduled', 'active'):

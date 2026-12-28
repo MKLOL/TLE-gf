@@ -199,11 +199,17 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
             if lock.locked():
                 continue
             async with lock:
+                opening = False
                 try:
                     game = self.store.get(saved.id)
                     if (game.mode == 'blitz' and game.state in ('finished', 'cancelled')
                             and game.context.get('competition_id') and 'result' not in game.context):
                         continue  # Wait for the rating transaction.
+                    opening = self.service.opening_board(game)
+                    if opening:
+                        # Commit the cleared failure timer with the successful
+                        # countdown or first reveal. Failed edits use the DB copy.
+                        game.context.pop('setup_failed_since', None)
                     await self.publish(game)
                     self._publish_retry_at.pop(saved.id, None)
                 except Exception:
@@ -212,6 +218,8 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
                     delay = 5 if saved.mode == 'blitz' and saved.state in LIVE_STATES else 30
                     self._publish_retry_at[saved.id] = time.monotonic() + delay
                     self.logger.warning('Could not update board %s; retrying', saved.id, exc_info=True)
+                    if opening:
+                        self.service.opening_board_failed(saved.id)
 
     async def publish_feed(self):
         """Post queued submission and solve messages in order, one per line."""
