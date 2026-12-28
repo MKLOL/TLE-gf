@@ -137,6 +137,10 @@ class CompetitionRuntime:
                 try:
                     thread = await anchor.create_thread(name=name[:100], auto_archive_duration=1440,
                                                         reason='Blitz match')
+                except discord.Forbidden:
+                    # A definite rejection needs the permission notice. Looking
+                    # up a nonexistent thread would mask it with a 404.
+                    raise
                 except discord.HTTPException:
                     thread = await self.channel(anchor_id)
             fixture['thread_id'] = thread.id
