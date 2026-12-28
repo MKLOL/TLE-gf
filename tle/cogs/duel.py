@@ -2,6 +2,7 @@ import random
 import datetime
 import discord
 import asyncio
+import time
 
 from discord.ext import commands
 from collections import defaultdict
@@ -9,7 +10,7 @@ from matplotlib import pyplot as plt
 from tle.util.plot_safety import plot_request
 
 from tle import constants
-from tle.util.db.user_db_conn import Duel, DuelType, Winner
+from tle.util.db.user_db_conn import Duel, DuelType, DummyUserDbConn, Winner
 from tle.util import codeforces_api as cf
 from tle.util import codeforces_common as cf_common
 from tle.util import paginator
@@ -52,7 +53,23 @@ class Dueling(DuelImplMixin, commands.Cog):
     @commands.Cog.listener()
     @discord_common.once
     async def on_ready(self):
+        while cf_common.user_db is None:
+            await asyncio.sleep(0.25)
+        if isinstance(cf_common.user_db, DummyUserDbConn):
+            return
         asyncio.create_task(self._check_ongoing_duels())
+        await self._restore_duel_expiries()
+
+    async def _restore_duel_expiries(self):
+        # Restart interrupts the challenge command's sleep. Snapshot once so
+        # new challenges keep their normal expiry and notification path.
+        db = cf_common.user_db
+        for duel_id, guild_id, issued in db.pending_duel_challenges():
+            remaining = issued + _DUEL_EXPIRY_TIME - time.time()
+            if remaining > 0:
+                await asyncio.sleep(remaining)
+            # The existing conditional UPDATE only expires still-pending duels.
+            db.cancel_duel(duel_id, guild_id, Duel.EXPIRED)
 
     @commands.group(brief='Duel commands',
                     invoke_without_command=True)

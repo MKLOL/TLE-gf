@@ -51,6 +51,13 @@ class DuelDbMixin:
     def get_duel_channel(self, guild_id):
         return self._get_channel_setting('duel_settings', guild_id)
 
+    def pending_duel_challenges(self):
+        """Snapshot invitations whose in-memory expiry timers need restoring."""
+        from tle.util.db.user_db_conn import Duel
+        return self.conn.execute(
+            'SELECT id, guild_id, issue_time FROM duel WHERE status = ? ORDER BY issue_time, id',
+            (Duel.PENDING,)).fetchall()
+
     def check_duel_challenge(self, userid, guild_id):
         from tle.util.db.user_db_conn import Duel
         query = f'''
