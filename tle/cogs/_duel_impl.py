@@ -272,6 +272,16 @@ class DuelImplMixin:
             raise DuelCogError(
                 f'{opponent.mention} is currently in a duel!')
 
+        # Check after the asynchronous CF lookups. There are no awaits between
+        # checking both ladders and reserving the ordinary duel in user.db.
+        blitz = self.bot.get_cog('Blitz')
+        if blitz is not None:
+            from tle.blitz.model import BlitzError
+            try:
+                blitz.competitions.require_available(ctx.guild.id, userids)
+            except BlitzError as exc:
+                raise DuelCogError(f'Cannot start a duel during Blitz. {exc}') from exc
+
         tags = cf_common.parse_tags(args, prefix='+')
         bantags = cf_common.parse_tags(args, prefix='~')
         rating = cf_common.parse_rating(args)

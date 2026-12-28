@@ -50,8 +50,16 @@ class Competitions:
 
     def require_available(self, guild_id, users, *, excluding=None):
         wanted = set(users)
+        db = duels.server_database()
+        channel = db.get_duel_channel(guild_id) if db else None
+        now = time.time()
+        for doc in self.store.competitions(guild_id=guild_id, kind='challenge', states=('invited',), limit=-1):
+            if (doc['id'] != excluding and doc['ladder'] == 'blitz' and doc['channel_id'] == channel
+                    and doc['expires_at'] > now
+                    and any(wanted.intersection(entry['users']) for entry in doc['entries'])):
+                raise BlitzError('A player already has a Blitz invitation. Accept, decline or withdraw it first.')
         for match in self.store.live():
-            if match.guild_id != guild_id or match.context.get('competition_id') == excluding:
+            if match.guild_id != guild_id or (excluding and match.context.get('competition_id') == excluding):
                 continue
             if wanted.intersection(p.user_id for t in match.teams.values() for p in t.players):
                 raise BlitzError('A player already has a scheduled or active game. Finish it first.')

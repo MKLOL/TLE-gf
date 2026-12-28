@@ -1,6 +1,5 @@
 """Standalone Blitz uses live CF ratings for difficulty and one server Elo ladder."""
 import json
-import time
 from collections import defaultdict
 
 import discord
@@ -30,12 +29,6 @@ def check_players(service, gid, ids, *, excluding=None):
     db = server_database()
     if db and any(db.check_duel_challenge(uid, gid) for uid in ids):
         raise BlitzError('A player already has a regular duel or challenge.')
-    channel = db.get_duel_channel(gid) if db else None
-    busy = [doc for doc in service.store.competitions(guild_id=gid, kind='challenge',
-            states=('invited',), limit=-1) if doc['ladder'] == 'blitz' and doc['id'] != excluding
-            and doc['channel_id'] == channel and doc['expires_at'] > time.time()]
-    if any(uid in entry['users'] for doc in busy for entry in doc['entries'] for uid in ids):
-        raise BlitzError('A player already has a Blitz invitation. Accept, decline or withdraw it first.')
     service.require_available(gid, ids, excluding=excluding)
     return [p.handle for p in players]
 
