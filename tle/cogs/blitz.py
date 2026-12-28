@@ -1,5 +1,6 @@
 """Blitz duels, solo practice and moderator simulations."""
 import asyncio
+import copy
 import logging
 import math
 import os
@@ -133,11 +134,21 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
             # Persist the deadline only once Discord accepts the board. Retries
             # get the entire countdown, restored sent boards keep their deadline.
             match.scheduled_at = math.ceil(time.time()) + DUEL_COUNTDOWN
-        revealed = timing.delivering(match)
-        if revealed:
+        preview = match
+        if timing.delivering(match):
             opening = await timing.confirmed_opening(channel, match, time.time())
-            timing.prepare_delivery(match, opening)
-        view = BlitzBoard(self, match)
+            if opening is not None:
+                # Discord confirmed an earlier edit. Start judging even if
+                # refreshing the board now fails or the process restarts.
+                timing.prepare_delivery(match, opening)
+                match.message_id = match.message_id or match.channel_id
+                self.store.save(match, publish=False)
+            else:
+                # Rendering, rate limits and uploads can take several seconds.
+                # Wait for Discord's timestamp to commit the real opening.
+                preview = copy.deepcopy(match)
+                timing.prepare_delivery(preview, time.time())
+        view = BlitzBoard(self, preview)
         previous = None
         message_id = match.message_id
         if not message_id:
@@ -152,7 +163,8 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
         if message_id:
             try:
                 message = channel.get_partial_message(message_id)
-                await deliver(message.edit, view, edit=True, content=None, embeds=[])
+                edited = await deliver(message.edit, view, edit=True, content=None, embeds=[])
+                timestamp = getattr(edited, 'edited_at', None)
             except discord.NotFound:
                 message = None
             except discord.HTTPException as exc:
@@ -164,8 +176,18 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
                 return
         if message is None:
             message = await deliver(channel.send, view)
+            timestamp = getattr(message, 'created_at', None)
+        delivered_at = timestamp.timestamp() if timestamp else time.time()
+        refresh = False
         if countdown == 'ready':
+            deadline = math.ceil(delivered_at) + DUEL_COUNTDOWN
+            refresh = deadline > match.scheduled_at
+            match.scheduled_at = max(match.scheduled_at, deadline)
             match.context['duel_countdown'] = 'sent'
+        revealed = timing.delivering(match)
+        if revealed:
+            timing.prepare_delivery(match, delivered_at)
+            refresh = match.ends_at != preview.ends_at
         if match.message_id != message.id or countdown == 'ready' or revealed:
             match.message_id = message.id
             self.store.save(match, publish=False)
@@ -173,7 +195,11 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
                 previous.message_id = None
                 self.store.save(previous, publish=False)
                 self.store.mark_published(previous)
-        self.store.mark_published(match)
+        if refresh:
+            # Correct the displayed deadline without restarting the clock.
+            self.store.queue_board(match)
+        else:
+            self.store.mark_published(match)
         vote = getattr(self, 'skip_votes', {}).get(match.id)
         if vote and not vote.open_for(match):
             await vote.close('Skip request closed.')

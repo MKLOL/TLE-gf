@@ -15,17 +15,16 @@ def delivering(match):
 
 
 async def confirmed_opening(channel, match, now):
-    """An edit may have reached Discord before a timeout or a process crash.
-    Only re-read a delayed board. Reuse the first confirmed opening when its
-    link is already visible, so valid submissions survive a lost response.
+    """Return the original opening if the link is already visible, else None.
+    An edit may have reached Discord before a timeout or a process crash.
     """
     tile = match.tiles[-1]
     if int(now) <= tile.available_at:
-        return now
+        return None
     try:
         board = await channel.fetch_message(match.message_id or match.channel_id)
     except discord.NotFound:
-        return now
+        return None
 
     def links_problem(component):
         if getattr(component, 'url', None) == tile.problem.url:
@@ -37,7 +36,7 @@ async def confirmed_opening(channel, match, now):
     if any(links_problem(part) for part in board.components):
         edited = getattr(board, 'edited_at', None)
         return min(now, edited.timestamp()) if edited else tile.available_at
-    return now
+    return None
 
 
 def prepare_delivery(match, now):
