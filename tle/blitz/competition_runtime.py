@@ -177,11 +177,59 @@ class CompetitionRuntime:
             if self.retry_at.get(saved['id'], 0) > time.monotonic():
                 continue
             async with self.competitions.lock(saved['guild_id']):
+                doc = self.store.competition(saved['id'])
+                if doc.get('fixture', {}).get('setup_expired'):
+                    # A deleted channel or missing permission may be the cause.
+                    # Try closing the existing anchor once, never repost it.
+                    try:
+                        if doc.get('message_id'):
+                            await self.close_failed_setup(doc)
+                    except Exception:
+                        self.logger.warning('Could not close failed Blitz setup %s', doc['id'], exc_info=True)
+                    self.store.mark_competition_published(doc)
+                    continue
                 try:
-                    await self.announce(self.store.competition(saved['id']))
+                    await self.announce(doc)
                 except Exception:
                     self.retry_at[saved['id']] = time.monotonic() + 30
                     self.logger.warning('Could not publish Blitz competition %s; retrying', saved['id'], exc_info=True)
+
+    async def close_failed_setup(self, doc):
+        channel = await self.channel(doc['channel_id'])
+        anchor = channel.get_partial_message(doc['message_id'])
+        if 'invitation_id' in doc:
+            # The duel countdown uses Components V2, which cannot accept content.
+            from .board import preparing_board
+            await anchor.edit(view=preparing_board(doc), allowed_mentions=discord.AllowedMentions.none())
+        else:
+            await anchor.edit(content=display.challenge_text(doc), view=None, allowed_mentions=discord.AllowedMentions.none())
+
+    def setup_failed(self, key, message):
+        # Called under the guild lock, after a failed preparation attempt. A
+        # crash can leave a queued fixture whose game was already committed.
+        doc = self.store.competition(key[0])
+        if doc['state'] not in ('queued', 'running') or doc['fixture']['id'] != key[1]:
+            return
+        fixture = doc['fixture']
+        changed = fixture.get('error') != message
+        if doc['state'] == 'queued' and self.store.get(fixture['game_id']) is None:
+            now = time.time()
+            if 'setup_failed_since' not in fixture:
+                fixture['setup_failed_since'] = now
+                changed = True
+            elif now - fixture['setup_failed_since'] >= 10 * 60:
+                doc['state'] = fixture['state'] = 'cancelled'
+                fixture.update(setup_expired=True, error='Match cancelled. Setup failed for 10 minutes. Try again.')
+                self.store.save_competition(doc)
+                self.retry_at.pop(key, None)
+                self.retry_at.pop(doc['id'], None)
+                self.logger.warning('Cancelled Blitz setup %s after repeated failures', doc['id'])
+                return
+        self.retry_at[key] = time.monotonic() + 30
+        if changed:
+            fixture['error'] = message
+            self.store.save_competition(doc)
+        self.logger.warning('Could not prepare Blitz %s/%s', *key, exc_info=True)
 
     async def tick(self):
         await self.settle_pending()
@@ -200,12 +248,8 @@ class CompetitionRuntime:
                 try:
                     await self.prepare(doc, fixture, history)
                 except Exception as exc:
-                    self.retry_at[key] = time.monotonic() + 30
                     message = ('I need View Channel, Send Messages, Read Message History, Create Public Threads, '
                                'and Send Messages in Threads here.' if isinstance(exc, discord.Forbidden) else
                                str(exc) if isinstance(exc, BlitzError) else 'Discord preparation failed. Retrying in 30 seconds.')
-                    if fixture.get('error') != message:
-                        fixture['error'] = message
-                        self.store.save_competition(doc)
-                    self.logger.warning('Could not prepare Blitz %s/%s', doc['id'], fixture['id'], exc_info=True)
+                    self.setup_failed(key, message)
         await self.publish_pending()
