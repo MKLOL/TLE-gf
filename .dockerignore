@@ -21,3 +21,5 @@ __pycache__/
 .ruff_cache/
 .claude/
 .DS_Store
+.service/
+service-run.sh

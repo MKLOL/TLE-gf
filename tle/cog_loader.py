@@ -6,6 +6,7 @@ import discord
 
 
 async def load_cogs(bot):
+    skipped = set()
     for path in Path('tle', 'cogs').glob('*.py'):
         if path.stem.startswith('_'):
             continue
@@ -16,5 +17,7 @@ async def load_cogs(bot):
                 'Skipping Blitz: discord.py %s lacks the required UI components. '
                 'Install discord.py >=2.6.4 in the bot environment and restart.',
                 discord.__version__)
+            skipped.add(path.stem)
             continue
         await bot.load_extension(f'tle.cogs.{path.stem}')
+    return skipped

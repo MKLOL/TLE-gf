@@ -74,55 +74,42 @@ class Meta(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.start_time = time.time()
+        self._stopping = False
 
     @commands.group(brief='Bot control', invoke_without_command=True)
     async def meta(self, ctx):
         """Command the bot or get information about the bot."""
         await ctx.send_help(ctx.command)
 
-    @commands.Cog.listener()
-    @discord_common.once
-    async def on_ready(self):
-        """Edit the restart message once the bot is back up."""
-        for _ in range(30):
-            if cf_common.user_db is not None:
-                break
-            await asyncio.sleep(1)
-        if cf_common.user_db is None:
-            return
-
-        val = cf_common.user_db.kvs_get('restart_message')
-        if val is None:
-            return
-
-        try:
-            channel_id, message_id = val.split(':')
-            channel = self.bot.get_channel(int(channel_id))
-            if channel is None:
-                channel = await self.bot.fetch_channel(int(channel_id))
-            msg = await channel.fetch_message(int(message_id))
-            now = datetime.datetime.now().strftime('%H:%M:%S')
-            await msg.edit(content=f'{msg.content}\n`{now}`: Restart complete.')
-        except (discord.NotFound, discord.Forbidden, discord.HTTPException) as e:
-            logger.warning(f'meta: Could not edit restart message: {e}')
-        finally:
-            cf_common.user_db.kvs_delete('restart_message')
-
     @meta.command(brief='Restarts TLE')
     @commands.has_any_role(constants.TLE_ADMIN, constants.TLE_MODERATOR)
     async def restart(self, ctx):
         """Restarts the bot."""
-        now = datetime.datetime.now().strftime('%H:%M:%S')
-        msg = await ctx.send(f'`{now}`: Restarting...')
-        cf_common.user_db.kvs_set('restart_message', f'{ctx.channel.id}:{msg.id}')
-        os._exit(RESTART)
+        await self._stop_bot(ctx, restart=True)
 
     @meta.command(brief='Kill TLE')
     @commands.has_role(constants.TLE_ADMIN)
     async def kill(self, ctx):
-        """Restarts the bot."""
-        await ctx.send('Dying...')
-        os._exit(0)
+        """Stop the bot."""
+        await self._stop_bot(ctx, restart=False)
+
+    async def _stop_bot(self, ctx, *, restart):
+        # Gateway commands can arrive while the cache is still initializing.
+        if getattr(self.bot, 'starting', False) or self._stopping:
+            await ctx.send('A startup or shutdown is already in progress. Please wait.')
+            return
+        self._stopping = True
+        try:
+            if not restart:
+                await ctx.send('Dying...')
+                os._exit(0)
+                return
+            now = datetime.datetime.now().strftime('%H:%M:%S')
+            msg = await ctx.send(f'`{now}`: Restarting...')
+            cf_common.user_db.kvs_set('restart_message', f'{ctx.channel.id}:{msg.id}')
+            os._exit(RESTART)
+        finally:
+            self._stopping = False
 
     @meta.command(brief='Is TLE up?')
     async def ping(self, ctx):

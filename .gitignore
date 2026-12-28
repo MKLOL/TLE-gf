@@ -130,3 +130,7 @@ queens-solve-debug.png
 
 # Claude Code agent worktrees
 .claude/
+
+# Locally installed systemd supervisor and launcher
+/.service/
+/service-run.sh
