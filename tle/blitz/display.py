@@ -7,7 +7,7 @@ import discord
 from tle.blitz.feed import clock, verdict_text
 
 from . import tables, timing
-from .feed import clean
+from .feed import clean, duel_users
 from .judge import current, scores, waiting
 from .rank_colors import board_ranks
 from .rules import ACCENT, LETTERS, point_label, summary
@@ -254,13 +254,6 @@ def attempt_line(match, index, side, stamp, verdict):
     if match.context.get('kind') == 'practice':
         return f'{clock(match, stamp)}  {task} ({problem.rating})  {verdict}'
     return f'{clock(match, stamp)} {DOT[side]} **{who}**  {task} ({problem.rating})  {verdict}'
-
-
-def duel_users(match):
-    if not match or match.demo or match.mode != 'blitz' or match.context.get('kind') != 'challenge':
-        return []
-    ids = [p.user_id for team in match.teams.values() for p in team.players]
-    return ids if len(ids) == 2 and all(ids) else []
 
 
 def final_line(match):

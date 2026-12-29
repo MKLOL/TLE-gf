@@ -39,6 +39,7 @@ async def intermission(bot, cog, channel, people, monkeypatch):
 async def test_break_checks_early_and_opens_once_at_deadline(monkeypatch, tmp_path):
     bot, cog, channel, people = await prepare(monkeypatch, tmp_path)
     async with bot:
+        cog.store.track_reveals = True
         m, board, clock = await intermission(bot, cog, channel, people, monkeypatch)
         first, replacement = [p for p in m.reserve if p.rating == m.blitz['ratings'][1]][:2]
         reads = []
@@ -64,6 +65,8 @@ async def test_break_checks_early_and_opens_once_at_deadline(monkeypatch, tmp_pa
         assert saved.tiles[1].problem == replacement and saved.tiles[1].available_at == 1080
         assert replacement.url in text(board.view) and first.url not in text(board.view)
         assert saved.ends_at == m.ends_at and saved.next_at is None
+        solve, notice = [line for *_, line in cog.store.pending_feed()]
+        assert '**AC**' in solve and replacement.url in notice and first.url not in notice
         assert not cog._transitions and not cog.service.checking_breaks
 
 

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import discord
 import pytest
 
-from blitz_tests.helpers import click, text
+from blitz_tests.helpers import OTHER, click, text
 from blitz_tests.test_blitz import submit
 from blitz_tests.test_blitz_controls import buttons, duel, reply
 from blitz_tests.test_standalone_blitz import prepare
@@ -42,12 +42,17 @@ async def test_failed_reveal_survives_restart_and_charges_no_hidden_time(monkeyp
     async with bot:
         cog.store.track_reveals = True
         m, board, thread = await duel(bot, cog, channel, people, monkeypatch)
-        assert not timing.delivering(m)
+        assert not timing.delivering(m) and not cog.store.pending_feed()
+        thread.send = AsyncMock()
         clock = [1025]
         monkeypatch.setattr('time.time', lambda: clock[0])
         cog.api.history.return_value = [submit(m, 'Alice', 1020, 1)]
         await cog.service.tick(on_blitz_update=cog.publish_pending)
         assert 'Problem B opens' in text(board.view)
+        await cog.publish_feed()
+        thread.send.assert_awaited_once()
+        assert '**AC**' in thread.send.await_args.args[0]
+        thread.send.reset_mock()
         timer = cog._transitions[m.id][1]
         timer.cancel()
         await asyncio.gather(timer, return_exceptions=True)
@@ -63,6 +68,8 @@ async def test_failed_reveal_survives_restart_and_charges_no_hidden_time(monkeyp
                 cog.competitions.resign(blocked, 3)
             assert problem.url not in str(display.details(blocked).to_dict())
             assert problem.url not in text(board.view)
+            await cog.publish_feed()
+            thread.send.assert_not_awaited()
             assert not judge.due(blocked, m.ends_at + 1)
             clock[0] = 1100
             cog._publish_retry_at.clear()
@@ -80,7 +87,14 @@ async def test_failed_reveal_survives_restart_and_charges_no_hidden_time(monkeyp
         assert saved.tiles[-1].problem == problem and saved.tiles[-1].available_at == 1130
         assert saved.ends_at == m.ends_at + 50 and saved.context['pauses'] == [[1080, 1130]]
         assert problem.url in text(board.view)
+        await cog.publish_feed()
         await cog.restore_boards()
+        await cog.publish_feed()
+        thread.send.assert_awaited_once()
+        notice = thread.send.await_args
+        assert f'**[Problem B](<{problem.url}>)** is open.' in notice.args[0]
+        assert '<@3>' in notice.args[0] and f'<@{OTHER}>' in notice.args[0]
+        assert notice.kwargs['allowed_mentions'].to_dict() == {'users': [3, OTHER], 'parse': []}
         assert db.get(m.id).ends_at == saved.ends_at
         cog.api.history.return_value = [submit(saved, 'Bob', 1090, 2), submit(saved, 'Alice', 1132, 3)]
         clock[0] = 1140
@@ -176,3 +190,31 @@ async def test_restart_only_delivers_unpublished_results(monkeypatch, tmp_path):
         assert not cog.store.pending_boards()
         await cog.restore_boards()
         edit.assert_awaited_once()
+
+
+@pytest.mark.parametrize('pause, observed', [(0, 1025), (60, 1100)])
+async def test_opening_follows_ac_and_retry_skips_closed_problem(monkeypatch, tmp_path, pause, observed):
+    bot, cog, channel, people = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        cog.store.track_reveals = True
+        m, board, thread = await duel(bot, cog, channel, people, monkeypatch)
+        m.blitz['pause'] = pause
+        cog.store.save(m, publish=False)
+        monkeypatch.setattr('time.time', lambda: observed)
+        cog.api.history.return_value = [submit(m, 'Alice', 1020, 1)]
+        await cog.service.tick(on_blitz_update=cog.publish_pending)
+        opened = cog.store.get(m.id)
+        url = opened.tiles[1].problem.url
+        assert url in text(board.view)
+        thread.send = AsyncMock(side_effect=[None, TimeoutError()])
+        await cog.publish_feed()
+        solve, notice = thread.send.await_args_list
+        assert '**AC**' in solve.args[0] and url in notice.args[0]
+        assert solve.kwargs['allowed_mentions'].to_dict() == notice.kwargs['allowed_mentions'].to_dict()
+        assert len(cog.store.pending_feed()) == 1
+        cog.competitions.resign(opened, 3)
+        cog._publish_retry_at.clear()
+        thread.send = AsyncMock()
+        await cog.publish_feed()
+        assert not cog.store.pending_feed()
+        assert all(url not in str(call) for call in thread.send.await_args_list)

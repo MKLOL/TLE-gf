@@ -6,6 +6,7 @@ from pathlib import Path
 from tle.util import file_permissions
 
 from .competition_store import CompetitionStore
+from .feed import opening_line
 from .model import BlitzError, Match
 
 
@@ -79,11 +80,16 @@ class BlitzStore(CompetitionStore):
         if (self.track_reveals and publish and match.state == 'active'
                 and len(match.tiles) > len(match.events)):
             previous = self.connection.execute(
-                "SELECT json_extract(payload, '$.tiles[#-1].problem') FROM blitz_matches WHERE id=?",
+                "SELECT json_extract(payload, '$.tiles[#-1].problem'), json_array_length(payload, '$.tiles') "
+                "FROM blitz_matches WHERE id=?",
                 (match.id,)).fetchone()
             if not previous or not previous[0] or json.loads(previous[0]) != vars(match.tiles[-1].problem):
                 # The new tile and the retryable board edit commit together.
                 match.context['unpublished_problem'] = match.tiles[-1].problem.key
+                # Append after the AC, including zero-length breaks. Replacing a
+                # tile in place already has its own skip announcement.
+                if previous and previous[1] < len(match.tiles) and (line := opening_line(match)):
+                    feed = (*feed, line)
         with self.connection:
             revision = self._write_match(match, publish=publish)
             self.connection.executemany('INSERT INTO blitz_feed_outbox (match_id, channel_id, text) VALUES (?,?,?)',

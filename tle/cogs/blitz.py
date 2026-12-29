@@ -16,7 +16,8 @@ from tle.blitz.codeforces import CodeforcesClient
 from tle.blitz.competition_runtime import CompetitionRuntime
 from tle.blitz.competition_views import CompetitionControls
 from tle.blitz.competitions import Competitions
-from tle.blitz.display import duel_users, final_line
+from tle.blitz.display import final_line
+from tle.blitz.feed import OPENING_PREFIX, duel_users, opening_line
 from tle.blitz.model import LIVE_STATES, BlitzError
 from tle.blitz.rank_colors import board_ranks
 from tle.blitz.rules import DUEL_COUNTDOWN
@@ -249,7 +250,7 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
                         self.service.opening_board_failed(saved.id)
 
     async def publish_feed(self):
-        """Post queued submission and solve messages in order, one per line."""
+        """Post queued match updates in order, one per line."""
         blocked = set()
         remaining = 50
         for row_id, match_id, channel_id, text in self.store.feed_window():
@@ -260,20 +261,25 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
                 # the whole channel so a newer line never overtakes the first.
                 blocked.add(channel_id)
                 continue
-            if text.startswith('New **[') and timing.delivering(self.store.get(match_id)):
-                blocked.add(channel_id)  # Don't link a replacement before its board is visible.
+            opening = text.startswith(OPENING_PREFIX)
+            if (opening or text.startswith('New **[')) and timing.delivering(self.store.get(match_id)):
+                blocked.add(channel_id)  # Never reveal a link ahead of the board.
                 continue
             remaining -= 1
             try:
                 channel = self.bot.get_channel(channel_id) or await self.bot.fetch_channel(channel_id)
+                solve = '**AC**' in text and '<@' in text
+                match = self.store.get(match_id) if solve or text.startswith('**') else None
+                if opening and (text != opening_line(match) or timing.paused(match) or time.time() >= match.ends_at):
+                    self.store.ack_feed(row_id)  # A delayed retry must not ping for an old problem.
+                    continue
                 mentions = discord.AllowedMentions.none()
-                if '**AC**' in text and '<@' in text:
+                if solve or opening:
                     # Only the actual duel roster can be pinged, even on a retried post.
-                    mentions.users = [discord.Object(id=uid) for uid in duel_users(self.store.get(match_id))]
+                    mentions.users = [discord.Object(id=uid) for uid in duel_users(match)]
                 # AUTOINCREMENT is unique across matches and stable on retry.
                 # Even the largest SQLite row ID fits Discord's 25-char limit.
                 nonce = f'feed-{row_id}'
-                match = self.store.get(match_id) if text.startswith('**') else None
                 if duel_users(match) and match.state == 'finished' and text == final_line(match):
                     table = Board.snapshot(match, False, ranks=board_ranks(self, match))
                     await deliver(channel.send, table=table, content=text, nonce=nonce)

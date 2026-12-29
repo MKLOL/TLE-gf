@@ -1,6 +1,10 @@
 """Common formatting for verdicts and match timestamps."""
 import discord
 
+from .rules import LETTERS
+
+OPENING_PREFIX = '**[Problem '
+
 TESTED = ('WRONG_ANSWER', 'TIME_LIMIT_EXCEEDED', 'MEMORY_LIMIT_EXCEEDED',
           'RUNTIME_ERROR', 'IDLENESS_LIMIT_EXCEEDED')
 
@@ -22,3 +26,21 @@ def clock(match, at):
     from tle.blitz import timing
     elapsed = timing.elapsed(match, match.starts_at, at)
     return f'`{elapsed // 60:02d}:{elapsed % 60:02d}`'
+
+
+def duel_users(match):
+    if not match or match.demo or match.mode != 'blitz' or match.context.get('kind') != 'challenge':
+        return []
+    ids = [p.user_id for team in match.teams.values() for p in team.players]
+    return ids if len(ids) == 2 and all(ids) else []
+
+
+def opening_line(match):
+    users = duel_users(match)
+    if (not users or not match.feed_on or match.state != 'active' or not match.events
+            or len(match.tiles) != len(match.events) + 1):
+        return None
+    letter = LETTERS[len(match.events)]
+    problem = match.tiles[-1].problem
+    tags = ' '.join(f'<@{uid}>' for uid in users)
+    return f'{OPENING_PREFIX}{letter}](<{problem.url}>)** is open.  {tags}'
