@@ -35,7 +35,7 @@ class RecordingContext(commands.Context):
 
 def message(bot, channel, content, user_id=3):
     return SimpleNamespace(content=content, author=SimpleNamespace(id=user_id, bot=False,
-        display_name='Player', roles=[], guild_permissions=discord.Permissions.all()),
+        display_name='Player', avatar=None, roles=[], guild_permissions=discord.Permissions.all()),
         guild=SimpleNamespace(id=1, me=SimpleNamespace(id=999, display_name='TLE')),
         channel=channel, _state=bot._connection,
         id=123456789012345678, created_at=datetime.now(timezone.utc), edited_at=None,

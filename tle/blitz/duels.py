@@ -113,7 +113,7 @@ def help_card(*, staff=False):
         '`;blitz duel @player +custom` Edit (unrated)\n'
         '`;blitz practice [div1–div4] [+custom]` Solo\n\n'
         '**Ratings & stats**\n'
-        '`;blitz rating [@player]` Elo\n'
+        '`;blitz rating [@player]` Plot\n'
         '`;blitz stats [@player]` By problem\n'
         '`;blitz leaderboard [page]` Rankings\n\n'
         '**Invitations**\n'

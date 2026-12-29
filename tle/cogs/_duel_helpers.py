@@ -1,11 +1,14 @@
 import logging
+import os
 from collections import namedtuple
 
 from discord.ext import commands
+from matplotlib import pyplot as plt
 
-from tle.util.db.user_db_conn import DuelType
 from tle.util import codeforces_common as cf_common
 from tle.util import discord_common
+from tle.util import graph_common as gc
+from tle.util.db.user_db_conn import DuelType
 from tle.util.elo import _ELO_CONSTANT
 
 logger = logging.getLogger(__name__)
@@ -39,6 +42,36 @@ DUEL_RANKS = (
     DuelRank(2100, 10 ** 9, 'Legendary Grandmaster',
              'LGM', '#AA0000', 0xcc0000)
 )
+
+
+def duel_rating_graph(plot_data, names, author, title):
+    """Render both duel ladders with the same rank bands, axes and legend."""
+    plt.clf()
+    min_rating, max_rating = 1350, 1550
+    last_tick = 0
+    labels = []
+    for user_id, points in plot_data.items():
+        x, y = zip(*points)
+        last_tick = max(last_tick, x[-1])
+        min_rating = min(min_rating, min(y))
+        max_rating = max(max_rating, max(y))
+        plt.plot(x, y, linestyle='-', marker='o', markersize=2,
+                 markerfacecolor='white', markeredgewidth=0.5)
+        labels.append(gc.StrWrap(f'{names[user_id]} ({y[-1]})'))
+
+    gc.plot_rating_bg(DUEL_RANKS)
+    # Use Matplotlib's original expansion for a single duel without a zero-width axis.
+    plt.xlim(*plt.gca().xaxis.get_major_locator().nonsingular(0, last_tick))
+    plt.ylim(min_rating - 100, max_rating + 100)
+    # The font download is optional on a fresh installation.
+    font = gc.fontprop if os.path.isfile(gc.fontprop.get_file()) else None
+    plt.legend(labels, loc='upper left', prop=font)
+
+    image = gc.get_current_figure_as_file()
+    embed = discord_common.cf_color_embed(title=title)
+    discord_common.attach_image(embed, image)
+    discord_common.set_author_footer(embed, author)
+    return embed, image
 
 
 def rating2rank(rating):

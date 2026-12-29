@@ -6,7 +6,6 @@ import time
 
 from discord.ext import commands
 from collections import defaultdict
-from matplotlib import pyplot as plt
 from tle.util.plot_safety import plot_request
 
 from tle import constants
@@ -16,13 +15,13 @@ from tle.util import codeforces_common as cf_common
 from tle.util import paginator
 from tle.util import discord_common
 from tle.util import table
-from tle.util import graph_common as gc
 
 from tle.cogs._duel_helpers import (
-    DUEL_RANKS,
+    DUEL_RANKS as DUEL_RANKS,
     DuelCogError,
     DuelRank,
     complete_duel,
+    duel_rating_graph,
     elo_delta,
     elo_prob,
     get_cf_user,
@@ -417,39 +416,8 @@ class Dueling(DuelImplMixin, commands.Cog):
         if time_tick == 0:
             raise DuelCogError(f'Nothing to plot.')
 
-        plt.clf()
-        # plot at least from mid gray to mid purple
-        min_rating = 1350
-        max_rating = 1550
-        for rating_data in plot_data.values():
-            for tick, rating in rating_data:
-                min_rating = min(min_rating, rating)
-                max_rating = max(max_rating, rating)
-
-            x, y = zip(*rating_data)
-            plt.plot(x, y,
-                     linestyle='-',
-                     marker='o',
-                     markersize=2,
-                     markerfacecolor='white',
-                     markeredgewidth=0.5)
-
-        gc.plot_rating_bg(DUEL_RANKS)
-        plt.xlim(0, time_tick - 1)
-        plt.ylim(min_rating - 100, max_rating + 100)
-
-        labels = [
-            gc.StrWrap('{} ({})'.format(
-                ctx.guild.get_member(duelist).display_name,
-                rating_data[-1][1]))
-            for duelist, rating_data in plot_data.items()
-        ]
-        plt.legend(labels, loc='upper left', prop=gc.fontprop)
-
-        discord_file = gc.get_current_figure_as_file()
-        embed = discord_common.cf_color_embed(title='Duel rating graph')
-        discord_common.attach_image(embed, discord_file)
-        discord_common.set_author_footer(embed, ctx.author)
+        names = {member.id: member.display_name for member in members}
+        embed, discord_file = duel_rating_graph(plot_data, names, ctx.author, 'Duel rating graph')
         await ctx.send(embed=embed, file=discord_file)
 
     @discord_common.send_error_if(DuelCogError, cf_common.ResolveHandleError)

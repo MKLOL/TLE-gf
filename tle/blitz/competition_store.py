@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import time
+from collections import defaultdict
 
 from .model import BlitzError
 from .ratings import INITIAL_RATING, changes
@@ -29,6 +30,7 @@ class CompetitionStore:
                 game_id TEXT PRIMARY KEY, guild_id INTEGER NOT NULL,
                 created_at REAL NOT NULL, payload TEXT NOT NULL
             );
+            CREATE INDEX IF NOT EXISTS blitz_result_history ON blitz_results(guild_id, created_at);
         ''')
 
     def create_competition(self, document):
@@ -100,6 +102,26 @@ class CompetitionStore:
         row = self.connection.execute('SELECT rating,games,wins,draws,losses FROM blitz_ratings '
             'WHERE guild_id=? AND user_id=? AND ladder=?', (guild_id, user_id, ladder)).fetchone()
         return dict(zip(('rating', 'games', 'wins', 'draws', 'losses'), row or (INITIAL_RATING, 0, 0, 0, 0)))
+
+    def rating_history(self, guild_id, user_ids, ladder='blitz'):
+        """One tick per rated duel involving at least one selected player."""
+        ids = [str(uid) for uid in user_ids]
+        placeholders = ','.join('?' for _ in ids)
+        rows = self.connection.execute(f"""
+            SELECT r.rowid, player.key, json_extract(player.value, '$.after')
+            FROM blitz_results AS r, json_each(r.payload, '$.changes') AS player
+            WHERE r.guild_id=? AND json_extract(r.payload, '$.ladder')=?
+              AND json_extract(r.payload, '$.rated')=1 AND player.key IN ({placeholders})
+            ORDER BY r.created_at, r.rowid
+        """, (guild_id, ladder, *ids))
+        history = defaultdict(list)
+        previous, tick = None, -1
+        for game, user, rating in rows:
+            if game != previous:
+                previous = game
+                tick += 1
+            history[int(user)].append((tick, rating))
+        return history
 
     def leaderboard(self, guild_id, ladder='blitz', page=1):
         if page < 1:

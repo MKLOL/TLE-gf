@@ -23,6 +23,8 @@ from tle.blitz.review import DuelReview
 from tle.blitz.season import DIVISIONS, division_label
 from tle.blitz.setup import BlitzDraft, BlitzSetup, PracticeDraft
 from tle.blitz.standings import deliver
+from tle.cogs._duel_helpers import duel_rating_graph
+from tle.util.plot_safety import plot_request
 
 DUEL_CONTROLS = {
     'skip_break': 'Open the next problem early',
@@ -310,17 +312,26 @@ class StandaloneMixin:
     async def stats(self, ctx, member: Optional[discord.Member] = None):
         await self.private_reply(ctx, embed=duels.stats_card(self.store, ctx.guild.id, member or ctx.author))
 
-    @blitz.command(name='rating', description='Check your Blitz Elo and results.')
-    async def rating(self, ctx, member: Optional[discord.Member] = None):
-        target = member or ctx.author
-        stats = self.store.rating(ctx.guild.id, target.id, 'blitz')
-        games = stats['games']
-        record = f'{stats["wins"]}W   {stats["draws"]}D   {stats["losses"]}L'
-        card = discord.Embed(title=f'{target.display_name} (Blitz Elo {stats["rating"]})',
-            description=f'{games} game{"s" if games != 1 else ""} played\n{record}',
-            color=rules.ACCENT)
-        card.set_footer(text='Elo starts at 1500. Only rated Blitz matches count.')
-        await self.private_reply(ctx, embed=card)
+    @blitz.command(name='rating', description='Plot Blitz Elo for up to five players.',
+                   usage='[player] ...', ignore_extra=False)
+    @plot_request
+    async def rating(self, ctx, member: Optional[discord.Member] = None,
+                     member2: Optional[discord.Member] = None, member3: Optional[discord.Member] = None,
+                     member4: Optional[discord.Member] = None, member5: Optional[discord.Member] = None):
+        players = [p for p in (member, member2, member3, member4, member5) if p] or [ctx.author]
+        names = {p.id: p.display_name for p in players}
+        if ctx.interaction:
+            await ctx.defer(ephemeral=True)
+        history = self.store.rating_history(ctx.guild.id, names)
+        if not history:
+            if len(names) > 1:
+                raise BlitzError('These players have no rated Blitz duels yet.')
+            return await self.private_reply(ctx, embed=duels.stats_card(self.store, ctx.guild.id, players[0]))
+        embed, image = duel_rating_graph(history, names, ctx.author, 'Blitz rating graph')
+        try:
+            await ctx.send(embed=embed, file=image, ephemeral=ctx.interaction is not None)
+        finally:
+            image.close()
 
     @blitz.command(name='leaderboard', aliases=['ranklist', 'top'], description='See this server’s Blitz ladder.')
     async def leaderboard(self, ctx, page: int = 1):
