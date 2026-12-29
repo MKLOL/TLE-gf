@@ -87,10 +87,19 @@ class Service:
         return submissions
 
     async def poll(self, match):
+        from tle.blitz.display import score_feed
+
         if match.context.get('reroll'):
             from tle.blitz.reroll import finish_reroll
             return await finish_reroll(self, match)
         observed_before = time.time()
+        if (match.next_at is not None and match.next_at >= match.ends_at
+                and observed_before >= match.ends_at):
+            # The winning solve is final and the clock expired during its break.
+            # No open problem remains for Codeforces to judge.
+            blitz.complete(match, match.ends_at, 'time')
+            self.store.save(match, feed=score_feed(match))
+            return True
         submissions = await self.submissions(match)
         now = time.time()
         if blitz.waiting(match) and now >= match.next_at:
@@ -104,7 +113,6 @@ class Service:
         blitz_verdicts = []
         changed = engine.apply_submissions(match, submissions, now,
                                            observed_before=observed_before, blitz_verdicts=blitz_verdicts)
-        from tle.blitz.display import score_feed
         self.store.save(match, publish=changed, feed=score_feed(match, blitz_verdicts))
         return changed
 

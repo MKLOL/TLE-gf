@@ -107,8 +107,8 @@ def rules(match=None):
         value='First correct submission takes the points. Wrong answers cost nothing. '
               'If two submissions land in the same second, the smaller submission ID wins.')
     embed.add_field(name='Time limit', inline=False,
-        value='Solve times use the submission timestamp. The break starts when the bot confirms the AC. '
-              'Breaks count toward the time limit. Judging delays are credited back. '
+        value='When the bot confirms an AC, the clock resets to the time left at submission. '
+              'The break starts then and counts toward the time limit. '
               'The match ends when time runs out or the last problem is solved. '
               'Highest score wins. Equal scores draw.')
     if match:

@@ -119,12 +119,9 @@ def waiting(match):
 def start_break(match, stamp, now):
     """Score at submission time and start the full break when the bot confirms the AC."""
     confirmed = math.ceil(now)
-    match.next_at = confirmed + match.blitz['pause']
-    # Do not prolong a finished game just to wait out an unplayable break.
-    # A previously pending verdict may still restore a playable next slot.
-    if match.next_at >= match.ends_at + timing.elapsed(match, stamp, confirmed):
-        return
+    # Restore the clock even when the break will use up the remaining time.
     timing.credit_wait(match, stamp, confirmed)
+    match.next_at = confirmed + match.blitz['pause']
     match.state = 'active'
     if not match.blitz['pause']:
         reveal(match, confirmed)

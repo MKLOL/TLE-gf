@@ -30,7 +30,7 @@ async def test_reset_returns_to_opening_settings(monkeypatch, tmp_path, division
         assert cog.store.setup_prefs(1, 3)['blitz_custom'] == saved
 
 
-@pytest.mark.parametrize('pause,stamp', [(0, 1599), (60, 1300), (60, 1540)])
+@pytest.mark.parametrize('pause,stamp', [(0, 1599), (60, 1300), (60, 1540), (60, 1570)])
 def test_late_verdict_has_same_deadline_regardless_of_prior_polls(pause, stamp):
     pending, direct = [game(minutes=10, pause=pause) for _ in range(2)]
     for match in (pending, direct):
@@ -39,15 +39,19 @@ def test_late_verdict_has_same_deadline_regardless_of_prior_polls(pause, stamp):
     assert pending.state == 'settling'
     for match in (pending, direct):
         engine.apply_submissions(match, [submit(match, 'Alice', stamp, 1)], 1615)
+        assert match.state == 'active'
+        assert match.ends_at - 1615 == 1600 - stamp
+        assert timing.elapsed(match, match.starts_at, 1615) == stamp - match.starts_at
         if stamp + pause < 1600:
-            assert match.state == 'active'
-            assert match.ends_at - 1615 == 1600 - stamp
             if pause:
                 assert match.next_at == 1615 + pause and len(match.tiles) == 1
                 engine.apply_submissions(match, [], match.next_at)
             assert match.tiles[1].available_at == 1615 + pause
         else:
+            assert match.next_at == 1615 + pause
+            engine.apply_submissions(match, [], match.ends_at + 5)
             assert match.state == 'finished' and match.winner == 'blue'
+            assert len(match.tiles) == 1 and match.finished_at == match.ends_at
 
 
 @pytest.mark.parametrize('pause', [0, 60])

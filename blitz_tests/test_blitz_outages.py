@@ -195,3 +195,25 @@ async def test_full_break_starts_when_earlier_pending_submission_is_resolved(mon
         saved = cog.store.get(m.id)
         assert saved.events[1]['solve_seconds'] == 7
         assert timing.elapsed(saved, 1000, saved.events[1]['time']) == 52
+
+
+async def test_clock_rolls_back_at_ac_even_when_break_outlasts_match(monkeypatch, tmp_path):
+    bot, cog, _, _ = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        match = game(minutes=10)
+        match.context['kind'] = 'challenge'
+        cog.store.create(match)
+        # A submit with 30 seconds left takes 90 seconds to judge.
+        monkeypatch.setattr('time.time', lambda: 1660)
+        cog.api.history.side_effect = [[submit(match, 'Alice', 1570, 1)], []]
+        await cog.service.tick()
+        saved = cog.store.get(match.id)
+        assert saved.state == 'active' and saved.ends_at == 1690
+        assert saved.next_at == 1720 and saved.events[0]['time'] == 1570
+        assert timing.elapsed(saved, saved.starts_at, 1660) == 570
+        monkeypatch.setattr('time.time', lambda: 1690)
+        await cog.service.tick()
+        finished = cog.store.get(match.id)
+        assert finished.state == 'finished' and finished.winner == 'blue'
+        assert len(finished.tiles) == 1 and finished.finished_at == 1690
+        assert cog.api.history.await_count == 2

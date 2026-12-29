@@ -342,8 +342,8 @@ class StandaloneMixin:
             'First accepted submission wins the problem. Misses cost nothing. '
             'Same-second ties go to the lower submission ID. Most points wins. Equal scores draw.\n\n'
             '**Rated duels** last 40 minutes including 60-second breaks.\n'
-            'Breaks start when the bot confirms the AC. Solve times use the submission timestamp. '
-            'Judging delays are credited back.\n'
+            'When the bot confirms an AC, the clock resets to the time left at submission. '
+            'The break starts then.\n'
             'The average CF rating sets the division. Unrated accounts count as 800.\n\n'
             '**Skip** asks your opponent to replace the problem at the same rating and points. '
             'The clock pauses after both players agree.'))

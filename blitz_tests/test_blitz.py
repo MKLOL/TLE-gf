@@ -89,6 +89,9 @@ def test_timeout_pending_pre_deadline_and_late_submissions():
     assert m.state == 'settling' and not judge.current(m)
     first['verdict'] = 'OK'
     engine.apply_submissions(m, [late, first], 1615)
+    assert m.state == 'active' and m.ends_at == 1616 and m.next_at == 1675
+    assert m.events[0]['time'] == 1599
+    engine.apply_submissions(m, [], 1620)
     assert m.state == 'finished' and m.finish_reason == 'time' and m.winner == 'blue'
     assert len(m.tiles) == 1 and not m.next_at
     m = game(minutes=10)
