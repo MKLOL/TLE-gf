@@ -9,6 +9,7 @@ from tle.blitz.feed import clock, verdict_text
 from . import tables, timing
 from .feed import clean, duel_users
 from .judge import current, scores, waiting
+from .progress import Attempt
 from .rank_colors import board_ranks
 from .rules import ACCENT, LETTERS, point_label, summary
 from .season import division_label
@@ -280,16 +281,20 @@ def score_feed(match, verdicts=()):
         code = VERDICT_CODES.get(submission['verdict'])
         detail = verdict_text(submission)
         verdict = f'**{code}** · {detail}' if code else detail
-        lines.append('-# ' + attempt_line(match, index, side, submission['creationTimeSeconds'], verdict))
+        text = attempt_line(match, index, side, submission['creationTimeSeconds'], verdict)
+        lines.append(Attempt(sid, '-# ' + text))
     for index in range(match.feed_events, len(match.events)):
         event = match.events[index]
         if event.get('action') == 'skip':
             lines.append(attempt_line(match, index, 'blue', event['time'], 'Skipped'))
         else:
             line = attempt_line(match, index, event['team'], event['time'], f'**AC** · {point_label(event["points"])}')
+            notification = ''
             if users := duel_users(match):
-                line += '   ' + ' '.join(f'<@{uid}>' for uid in users)
-            lines.append(line)
+                tags = '   ' + ' '.join(f'<@{uid}>' for uid in users)
+                line += tags
+                notification = f'**{event["square"]} solved** · {scoreline(match)}' + tags
+            lines.append(Attempt(event['submission_id'], line, notification))
     match.feed_events = len(match.events)
     if match.state == 'finished' and not match.feed_result:
         lines.append(final_line(match))

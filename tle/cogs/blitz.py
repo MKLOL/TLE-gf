@@ -19,6 +19,7 @@ from tle.blitz.competitions import Competitions
 from tle.blitz.display import final_line
 from tle.blitz.feed import OPENING_PREFIX, duel_users, opening_line
 from tle.blitz.model import LIVE_STATES, BlitzError
+from tle.blitz.progress import deliver_progress
 from tle.blitz.rank_colors import board_ranks
 from tle.blitz.rules import DUEL_COUNTDOWN
 from tle.blitz.service import Service
@@ -266,6 +267,8 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
                 blocked.add(channel_id)  # Never reveal a link ahead of the board.
                 continue
             remaining -= 1
+            progress = self.store.progress_for(row_id)
+            message_id = None
             try:
                 channel = self.bot.get_channel(channel_id) or await self.bot.fetch_channel(channel_id)
                 solve = '**AC**' in text and '<@' in text
@@ -280,7 +283,9 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
                 # AUTOINCREMENT is unique across matches and stable on retry.
                 # Even the largest SQLite row ID fits Discord's 25-char limit.
                 nonce = f'feed-{row_id}'
-                if duel_users(match) and match.state == 'finished' and text == final_line(match):
+                if progress:
+                    message_id = await deliver_progress(channel, text, nonce, progress, mentions)
+                elif duel_users(match) and match.state == 'finished' and text == final_line(match):
                     table = Board.snapshot(match, False, ranks=board_ranks(self, match))
                     await deliver(channel.send, table=table, content=text, nonce=nonce)
                 else:
@@ -295,7 +300,10 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
                 self.logger.warning('Could not post Blitz feed for %s; retrying', match_id, exc_info=True)
                 continue
             self._publish_retry_at.pop(f'feed:{channel_id}', None)
-            self.store.ack_feed(row_id)
+            if progress:
+                self.store.acknowledge_progress(match_id, row_id, progress[0], message_id)
+            else:
+                self.store.ack_feed(row_id)
 
     async def poll_game(self, saved):
         try:

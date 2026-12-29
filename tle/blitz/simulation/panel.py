@@ -3,6 +3,7 @@ import discord
 
 from tle.blitz import display, judge, rules, tables
 from tle.blitz.model import BlitzError
+from tle.blitz.progress import status
 from tle.blitz.standings import deliver
 
 from .scenarios import scenarios
@@ -24,7 +25,7 @@ def command_help():
         '`;blitz debug time next` Skip the break\n'
         '`;blitz debug run RRBBRRB` Play all seven problems from a fresh board\n\n'
         '**Other controls**\n'
-        '`tle` `re` `pending` take a side. Use `resolve ac` to judge a pending submission.\n'
+        '`tle` `re` `pending` take a side. Try `run pending b, test 5`, then `resolve ac`.\n'
         '`time 30s` `time end` `undo` `reset` `board` `stop`'
     )).set_footer(text='No real submissions or rating changes. Expires after 30 minutes of inactivity.')
 
@@ -37,7 +38,9 @@ def heading(row):
         problem = f.waiting[0]['problem']['contestId']
         index = next(i for i, t in enumerate(m.tiles) if t.problem.contest_id == problem)
         square = rules.LETTERS[index]
-        lines.append(f'⏳ **{who} pending on {square}** · {len(f.waiting) - 1} queued')
+        progress = status('TESTING', f.waiting[0].get('passedTestCount'))
+        queued = f' · {len(f.waiting) - 1} queued' if len(f.waiting) > 1 else ''
+        lines.append(f'**{who} on {square}** · {progress}{queued}')
     if row.history and not (m.mode == 'blitz' and (m.state == 'finished' or m.next_at and f.notes)):
         lines.append('-# ' + row.history[-1][1][:230])
     return '\n'.join(lines)

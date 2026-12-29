@@ -9,7 +9,7 @@ from tle.blitz.simulation.session import Session, settings
 def collect(m, rows, when):
     verdicts = []
     engine.apply_submissions(m, rows, when, blitz_verdicts=verdicts)
-    return display.score_feed(m, verdicts)
+    return [line if isinstance(line, str) else line.text for line in display.score_feed(m, verdicts)]
 
 
 def test_ignore_unrelated_attempts_and_wait_for_pending_verdict():

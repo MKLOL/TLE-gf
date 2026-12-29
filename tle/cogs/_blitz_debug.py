@@ -112,6 +112,10 @@ class BlitzDebugMixin(PlaytestActions):
     async def test_pending(self, ctx, side: Optional[Side] = None):
         await self.playtest_action(ctx, 'pending', side)
 
+    @blitz_debug.command(name='test', description='Set the current test on a pending submission.')
+    async def test_progress(self, ctx, number: int):
+        await self.playtest_action(ctx, 'run', f'test {number}')
+
     @blitz_debug.command(name='resolve', description='Judge a pending submission.')
     @app_commands.describe(verdict='Result')
     async def test_resolve(self, ctx, verdict: Literal['ac', 'wa', 'tle', 're']):

@@ -5,6 +5,7 @@ from collections import Counter
 from tle.blitz.engine import finish, newer_first, submission_key, submission_team
 from tle.blitz.feed import TESTED
 from tle.blitz.model import BlitzError, Tile
+from tle.blitz.progress import PENDING
 
 from . import timing
 from .rules import LETTERS
@@ -183,7 +184,7 @@ def apply(match, submissions, now, grace, observed_before, *, verdicts=None):
         attempts = ordered_attempts(match, tile, submissions, now)
         for pos, (side, s) in enumerate(attempts):
             stamp = s['creationTimeSeconds']
-            if stamp > cutoff or s.get('verdict') in (None, 'TESTING'):
+            if stamp > cutoff or s.get('verdict') in PENDING:
                 pending = True
                 if not match.demo:
                     # A partial poll must not erase an earlier pending verdict

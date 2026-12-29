@@ -8,13 +8,14 @@ from tle.util import file_permissions
 from .competition_store import CompetitionStore
 from .feed import opening_line
 from .model import BlitzError, Match
+from .progress import ProgressStore
 
 
 class StateConflict(BlitzError):
     pass
 
 
-class BlitzStore(CompetitionStore):
+class BlitzStore(CompetitionStore, ProgressStore):
     # Headless judges have no Discord messages to acknowledge. The live cog
     # turns this on when it attaches the publisher.
     track_reveals = False
@@ -57,6 +58,7 @@ class BlitzStore(CompetitionStore):
             );
         ''')
         self._init_competitions()
+        self._init_progress()
         self.connection.execute('''CREATE TABLE IF NOT EXISTS blitz_setup_prefs (
             guild_id INTEGER NOT NULL, user_id INTEGER NOT NULL, payload TEXT NOT NULL,
             PRIMARY KEY (guild_id, user_id))''')
@@ -92,8 +94,7 @@ class BlitzStore(CompetitionStore):
                     feed = (*feed, line)
         with self.connection:
             revision = self._write_match(match, publish=publish)
-            self.connection.executemany('INSERT INTO blitz_feed_outbox (match_id, channel_id, text) VALUES (?,?,?)',
-                                        [(match.id, match.channel_id, line) for line in feed])
+            self._queue_lines(match, feed)
         match.revision = revision
 
     def pending_feed(self, limit=50, *, after=0):
@@ -112,7 +113,9 @@ class BlitzStore(CompetitionStore):
             for row in rows:
                 if row[0] > last:
                     return  # New arrivals belong to the next pass.
-                yield row
+                # A concurrent poll can supersede a progress row during a send.
+                if self.connection.execute('SELECT 1 FROM blitz_feed_outbox WHERE id=?', (row[0],)).fetchone():
+                    yield row
             after = rows[-1][0]
 
     def ack_feed(self, row_id):

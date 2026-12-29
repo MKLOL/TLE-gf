@@ -47,9 +47,18 @@ def play(frame, step):
     if len(parts) == 1 and parts[0] not in SIDES:
         frame.jump(duration(parts[0]))
         return 'Clock advanced'
+    if parts[0] == 'test' and len(parts) == 2:
+        if not frame.waiting:
+            raise BlitzError('Add a pending submission first.')
+        if not re.fullmatch('[1-9][0-9]{0,5}', parts[1]):
+            raise BlitzError('Use a positive test number, like test 5.')
+        frame.waiting[0]['passedTestCount'] = int(parts[1]) - 1
+        return f'Test {parts[1]}'
     if parts[0] == 'resolve' and len(parts) == 2:
+        passed = frame.waiting[0].get('passedTestCount') if frame.waiting else None
         frame.resolve(parts[1])
-        return f'Pending → {parts[1].upper()}'
+        suffix = f' on test {passed + 1}' if passed is not None and parts[1] != 'ac' else ''
+        return f'Pending → {parts[1].upper()}{suffix}'
     verdict = parts.pop(0) if parts[0] in VERDICTS else 'ac'
     if not 1 <= len(parts) <= 2 or parts[0] not in SIDES:
         raise BlitzError('Choose blue or red. Try blue or pending red.')
