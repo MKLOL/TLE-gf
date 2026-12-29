@@ -33,7 +33,7 @@ def test_count_only_eligible_attempts_once_and_stop_at_first_accepted():
     assert engine.apply_submissions(m, rows[::-1], 1029)
     assert m.tiles[0].blitz_wrong == {'blue': 2, 'red': 1}
     assert judge.scores(m) == {'blue': 2, 'red': 0}
-    engine.apply_submissions(m, rows, 1083)
+    engine.apply_submissions(m, rows, 1089)
     assert m.tiles[0].blitz_wrong == {'blue': 2, 'red': 1}
     assert m.tiles[1].blitz_wrong == {}
 
@@ -77,3 +77,13 @@ def test_attempts_survive_playtest_clock_jumps_and_undo():
     assert wa.edited('undo').match.tiles[0].blitz_wrong == {'blue': 2}
     assert wa.edited('time', 'next').match.tiles[1].blitz_wrong == {}
     assert wa.edited('reset').match.tiles[0].blitz_wrong == {}
+
+
+def test_playtest_credits_lag_without_changing_original_clock_on_undo():
+    start = Session((1, 2, 3), settings('blitz'))
+    waiting = start.edited('run', '10s, pending b, 80s')
+    judged = waiting.edited('run', 'resolve ac')
+    assert judged.match.events[0]['time'] == 1010
+    assert judged.frame.elapsed == 10 and judged.match.next_at == 1150
+    assert judged.edited('time', 'next').frame.elapsed == 70
+    assert judged.edited('undo').frame.elapsed == 90 and not waiting.match.context

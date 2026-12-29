@@ -90,14 +90,14 @@ async def test_pause_freezes_break_even_for_delayed_ac(monkeypatch, tmp_path):
         timing.pause(m, 1030)
         timing.resume(m, 1080)
         assert engine.apply_submissions(m, rows, 1085)
-        assert m.next_at == 1130 and clock(m, 1020) == '`00:05`'
+        assert m.next_at == 1145 and clock(m, 1020) == '`00:05`'
         timing.pause(m, 1090)
         timing.resume(m, 1110)
-        assert m.next_at == 1150 and m.ends_at == 3485
-        assert not judge.due(m, 1149) and judge.due(m, 1150)
-        assert engine.apply_submissions(m, [], 1150)
-        assert len(m.tiles) == 2 and m.tiles[-1].available_at == 1150
-        assert clock(m, 1150) == '`01:05`'
+        assert m.next_at == 1165 and m.ends_at == 3500
+        assert not judge.due(m, 1164) and judge.due(m, 1165)
+        assert engine.apply_submissions(m, [], 1165)
+        assert len(m.tiles) == 2 and m.tiles[-1].available_at == 1165
+        assert clock(m, 1165) == '`01:05`'
 
 
 def reply(thread, uid=OTHER):
@@ -220,10 +220,10 @@ async def test_approved_skip_never_discards_solves_or_strands_the_clock(monkeypa
         monkeypatch.setattr('time.time', lambda: 1040)
         await cog.service.tick(on_blitz_update=cog.publish_pending)
         saved = cog.store.get(m.id)
-        assert saved.ends_at == m.ends_at + 10 and not timing.paused(saved)
+        assert saved.ends_at == m.ends_at + (11 if case == 'ac' else 10) and not timing.paused(saved)
         assert 'reroll' not in saved.context and saved.tiles[0].problem == m.tiles[0].problem
         if case == 'ac':
-            assert saved.events[0]['team'] == 'red' and saved.next_at == 1099
+            assert saved.events[0]['team'] == 'red' and saved.next_at == 1100
             assert sum('**AC**' in line for *_, line in cog.store.pending_feed()) == 1
         else:
             assert not saved.events

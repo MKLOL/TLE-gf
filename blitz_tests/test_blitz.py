@@ -50,12 +50,12 @@ def test_2026_final_with_restart_at_every_intermission():
         later = submit(m, 'Alice' if who == 'Bob' else 'Bob', stamp + 2, 2 * i + 1)
         engine.apply_submissions(m, [later, first, later], stamp + 10)
         if i != 6:
-            assert m.next_at == stamp + 60 and not judge.current(m)
+            assert m.next_at == stamp + 70 and not judge.current(m)
             m = Match.from_dict(m.to_dict())
-            engine.apply_submissions(m, [later], stamp + 59)
+            engine.apply_submissions(m, [later], stamp + 69)
             assert len(m.tiles) == i + 1 and not judge.current(m)
-            engine.apply_submissions(m, [], stamp + 60)
-            assert judge.current(m).available_at == stamp + 60
+            engine.apply_submissions(m, [], stamp + 70)
+            assert judge.current(m).available_at == stamp + 70
     assert m.finish_reason == 'all-solved' and m.winner == 'blue'
     assert judge.scores(m) == {'blue': 23, 'red': 22}
     assert len(display.score_feed(m)) == 8 and not display.score_feed(m)
@@ -103,13 +103,13 @@ def test_unrevealed_submission_does_not_score_or_reappear():
     second, third = m.reserve[:2]
     engine.apply_submissions(m, [submit(m, 'Alice', 1001, 1),
                                  submit(m, 'Bob', 1003, 2, problem=second)], 1010)
-    assert not judge.current(m) and not judge.due(m, 1015)
-    assert judge.due(m, 1016)
-    engine.apply_submissions(m, [], 1020)
+    assert not judge.current(m) and not judge.due(m, 1024)
+    assert judge.due(m, 1025)
+    engine.apply_submissions(m, [], 1025)
     assert judge.current(m).problem == third
-    engine.apply_submissions(m, [submit(m, 'Bob', 1019, 3)], 1030)
+    engine.apply_submissions(m, [submit(m, 'Bob', 1024, 3)], 1030)
     assert len(m.events) == 1
-    engine.apply_submissions(m, [submit(m, 'Bob', 1020, 4)], 1035)
+    engine.apply_submissions(m, [submit(m, 'Bob', 1025, 4)], 1035)
     assert len(m.events) == 2
 
 

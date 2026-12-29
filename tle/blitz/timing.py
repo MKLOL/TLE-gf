@@ -96,10 +96,15 @@ def elapsed(match, start, end):
     return max(0, int(end - start - downtime))
 
 
-def break_until(match, stamp):
-    # A solve made just before a pause may only be judged after resume.
-    deadline = stamp + match.blitz['pause']
-    for start, end in match.context.get('pauses', ()):
-        if stamp <= start < deadline:
-            deadline += end - start
-    return deadline
+def credit_wait(match, start, end):
+    """Exclude a completed wait from game time, counting overlapping holds just once."""
+    if end <= start:
+        return
+    pauses = match.context.setdefault('pauses', [])
+    match.ends_at += elapsed(match, start, end)
+    # A solve can be confirmed after a pause or reroll. Coalesce the tail
+    # so later clocks and stats subtract each second only once.
+    while pauses and pauses[-1][1] >= start:
+        a, b = pauses.pop()
+        start, end = min(start, a), max(end, b)
+    pauses.append([start, end])

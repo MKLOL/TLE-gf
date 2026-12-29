@@ -29,7 +29,7 @@ async def intermission(bot, cog, channel, people, monkeypatch):
     cog.api.history.return_value = [submit(m, 'Alice', 1020, 2)]
     await cog.service.tick(on_blitz_update=cog.publish_pending)
     saved = cog.store.get(m.id)
-    assert saved.next_at == 1080
+    assert saved.next_at == 1085
     assert 'Problem B opens' in text(board.view)
     cog.api.history.reset_mock()
     cog.api.history.return_value = []
@@ -53,16 +53,16 @@ async def test_break_checks_early_and_opens_once_at_deadline(monkeypatch, tmp_pa
 
         cog.api.history.side_effect = history
         task = cog._transitions[m.id][1]
-        clock[0] = 1075
-        await asyncio.wait_for(checked.wait(), 1)
-        assert reads == [('Alice', 1075), ('Bob', 1075)]
-        assert len(cog.store.get(m.id).tiles) == 1 and replacement.url not in text(board.view)
         clock[0] = 1080
+        await asyncio.wait_for(checked.wait(), 1)
+        assert reads == [('Alice', 1080), ('Bob', 1080)]
+        assert len(cog.store.get(m.id).tiles) == 1 and replacement.url not in text(board.view)
+        clock[0] = 1085
         await cog.service.tick()
         assert len(reads) == 2  # No concurrent poll, even at the deadline.
         await asyncio.wait_for(task, 1)
         saved = cog.store.get(m.id)
-        assert saved.tiles[1].problem == replacement and saved.tiles[1].available_at == 1080
+        assert saved.tiles[1].problem == replacement and saved.tiles[1].available_at == 1085
         assert replacement.url in text(board.view) and first.url not in text(board.view)
         assert saved.ends_at == m.ends_at and saved.next_at is None
         solve, notice = [line for *_, line in cog.store.pending_feed()]
@@ -81,7 +81,7 @@ async def test_pause_during_network_read_invalidates_the_timer(monkeypatch, tmp_
             await asyncio.Event().wait()
 
         cog.api.history.side_effect = blocked
-        clock[0] = 1075
+        clock[0] = 1080
         task = cog._transitions[m.id][1]
         await asyncio.wait_for(started.wait(), 1)
         await asyncio.wait_for(buttons(board.view)['Pause'].callback(click()), 1)
@@ -99,11 +99,11 @@ async def test_failed_preflight_and_restart_restore_playable_seconds(monkeypatch
     bot, cog, channel, people = await prepare(monkeypatch, tmp_path)
     async with bot:
         m, board, clock = await intermission(bot, cog, channel, people, monkeypatch)
-        clock[0] = 1075
+        clock[0] = 1080
         cog.api.history.side_effect = [[], BlitzError('Offline')]
         await asyncio.wait_for(cog._transitions[m.id][1], 1)
         assert not cog.service.checking_breaks and m == cog.store.get(m.id)
-        clock[0] = 1080
+        clock[0] = 1085
         cog.api.history.side_effect = BlitzError('Offline')
         await cog.service.tick()
         assert cog.store.get(m.id).last_error and len(cog.store.get(m.id).tiles) == 1
@@ -113,9 +113,9 @@ async def test_failed_preflight_and_restart_restore_playable_seconds(monkeypatch
         await cog.service.tick(on_blitz_update=cog.publish_pending)
         saved = cog.store.get(m.id)
         assert not saved.last_error and saved.state == 'active'
-        assert saved.ends_at - clock[0] == m.ends_at - 1080
+        assert saved.ends_at - clock[0] == m.ends_at - 1085
         assert saved.tiles[1].available_at == clock[0] and saved.tiles[1].problem.url in text(board.view)
-        assert len(saved.events) == 1 and saved.context['pauses'] == [[1080, clock[0]]]
+        assert len(saved.events) == 1 and saved.context['pauses'] == [[1020, 1025], [1085, clock[0]]]
         assert len(cog.store.pending_feed()) == 1
 
 

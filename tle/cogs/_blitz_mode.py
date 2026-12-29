@@ -11,7 +11,12 @@ from discord.ext.commands.view import StringView
 from tle.blitz import display, duels, judge, rules, tables
 from tle.blitz.accounts import is_moderator
 from tle.blitz.board import BlitzBoard, skip_problem
-from tle.blitz.competition_views import ResignConfirm, announce_saved, confirm_saved, resign_embed
+from tle.blitz.competition_views import (
+    ResignConfirm,
+    announce_saved,
+    confirm_saved,
+    resign_embed,
+)
 from tle.blitz.model import BlitzError
 from tle.blitz.review import DuelReview
 from tle.blitz.season import DIVISIONS, division_label
@@ -308,6 +313,8 @@ class StandaloneMixin:
             'First accepted submission wins the problem. Misses cost nothing. '
             'Same-second ties go to the lower submission ID. Most points wins. Equal scores draw.\n\n'
             '**Rated duels** last 40 minutes including 60-second breaks.\n'
+            'Breaks start when the bot confirms the AC. Solve times use the submission timestamp. '
+            'Judging delays are credited back.\n'
             'The average CF rating sets the division. Unrated accounts count as 800.\n\n'
             '**Skip** asks your opponent to replace the problem at the same rating and points. '
             'The clock pauses after both players agree.'))

@@ -68,7 +68,7 @@ async def test_matching_board_clicks_freeze_and_resume_break_once(monkeypatch, t
         monkeypatch.setattr('time.time', lambda: 1025)
         cog.api.history.return_value = [submit(m, 'Alice', 1020, 1)]
         await cog.service.tick(on_blitz_update=cog.publish_pending)
-        assert cog.store.get(m.id).next_at == 1080
+        assert cog.store.get(m.id).next_at == 1085
         for label, now in [('Pause', 1030), ('Resume', 1120)]:
             monkeypatch.setattr('time.time', lambda: now)
             button = buttons(board.view)[label]
@@ -77,8 +77,8 @@ async def test_matching_board_clicks_freeze_and_resume_break_once(monkeypatch, t
             assert timing.paused(cog.store.get(m.id)) == (label == 'Pause')
         assert len(thread.messages) == 2
         saved = cog.store.get(m.id)
-        assert saved.ends_at == m.ends_at + 90 and saved.next_at == 1170
-        assert cog._transitions[m.id][0][1] == 1170
+        assert saved.ends_at == m.ends_at + 95 and saved.next_at == 1175
+        assert cog._transitions[m.id][0][1] == 1175
 
 
 async def test_timeout_solve_and_staff_override_cancel_pending_request(monkeypatch, tmp_path):

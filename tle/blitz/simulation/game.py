@@ -3,7 +3,7 @@ import random
 from copy import copy, deepcopy
 from dataclasses import dataclass, field
 
-from tle.blitz import engine, judge
+from tle.blitz import engine, judge, timing
 from tle.blitz.model import BlitzError, Match, Player, Problem, Team, new_match
 from tle.blitz.rules import LETTERS, point_label
 
@@ -47,7 +47,7 @@ class Frame:
     notes: tuple = ()
 
     def __post_init__(self):
-        if not self.match.demo or self.match.context or self.match.message_id:
+        if not self.match.demo or self.match.context.keys() - {'pauses'} or self.match.message_id:
             raise BlitzError('Simulated submissions only work in a private playtest.')
 
     def fork(self):
@@ -57,11 +57,12 @@ class Frame:
         m.tiles = [copy(t) for t in m.tiles]
         m.reserve = list(m.reserve)
         m.events = list(m.events)
+        m.context = deepcopy(m.context)
         return Frame(m, self.now, self.serial, deepcopy(self.waiting), self.notes)
 
     @property
     def elapsed(self):
-        return self.now - self.match.starts_at
+        return timing.elapsed(self.match, self.match.starts_at, self.now)
 
     def timers(self):
         """Clock targets in game-time order."""

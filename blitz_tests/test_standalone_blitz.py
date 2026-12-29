@@ -143,7 +143,7 @@ async def test_duel_to_settlement_and_stats(monkeypatch, tmp_path):
             monkeypatch.setattr('time.time', lambda: stamp + 5)
             await cog.service.tick()
             if i < 6:
-                monkeypatch.setattr('time.time', lambda: stamp + 60)
+                monkeypatch.setattr('time.time', lambda: stamp + 65)
                 await cog.service.tick()
         await run.tick()
         await run.tick()

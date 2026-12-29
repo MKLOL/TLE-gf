@@ -7,6 +7,7 @@ import pytest
 
 from blitz_tests.test_blitz import game, submit
 from blitz_tests.test_standalone_blitz import prepare
+from tle.blitz import timing
 from tle.blitz.codeforces import CodeforcesClient
 from tle.blitz.model import BlitzError
 
@@ -116,9 +117,14 @@ async def test_solve_discovered_after_outage_still_leaves_a_playable_break(monke
         await cog.service.tick()
         saved = cog.store.get(m.id)
         assert saved.state == 'active' and len(saved.events) == 1
-        assert saved.tiles[-1].available_at == 3500
-        assert saved.ends_at - 3500 == m.ends_at - 1160
-        assert saved.context['pauses'] == [[1160, 3500]]
+        assert len(saved.tiles) == 1 and saved.next_at == 3560
+        assert saved.ends_at - 3500 == m.ends_at - 1100
+        assert saved.context['pauses'] == [[1100, 3500]]
+        monkeypatch.setattr('time.time', lambda: 3560)
+        await cog.service.tick()
+        opened = cog.store.get(m.id)
+        assert opened.tiles[-1].available_at == 3560
+        assert opened.ends_at - 3560 == m.ends_at - 1160
 
 
 async def test_zero_break_recovery_after_missed_deadline(monkeypatch, tmp_path):
@@ -138,7 +144,6 @@ async def test_zero_break_recovery_after_missed_deadline(monkeypatch, tmp_path):
 
 
 async def test_late_solve_does_not_credit_a_moderator_pause_twice(monkeypatch, tmp_path):
-    from tle.blitz import timing
     bot, cog, _, _ = await prepare(monkeypatch, tmp_path)
     async with bot:
         m = game(pause=0)
@@ -155,3 +160,38 @@ async def test_late_solve_does_not_credit_a_moderator_pause_twice(monkeypatch, t
         assert saved.context['pauses'] == [[1100, 1260]]
         assert timing.elapsed(saved, saved.starts_at, 1260) == 100
         assert saved.events[0]['solve_seconds'] == 100
+
+
+async def test_full_break_starts_when_earlier_pending_submission_is_resolved(monkeypatch, tmp_path):
+    bot, cog, _, _ = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        m = game(pause=30)
+        m.context['kind'] = 'challenge'
+        cog.store.create(m)
+        first = submit(m, 'Alice', 1010, 1, 'TESTING')
+        second = submit(m, 'Bob', 1015, 2)
+        cog.api.history.return_value = [first, second]
+        monkeypatch.setattr('time.time', lambda: 1025)
+        await cog.service.tick()
+        assert not cog.store.get(m.id).events
+        first['verdict'] = 'WRONG_ANSWER'
+        monkeypatch.setattr('time.time', lambda: 1110.25)
+        await cog.service.tick()
+        waiting = cog.store.get(m.id)
+        assert waiting.events[0]['time'] == 1015 and waiting.events[0]['team'] == 'red'
+        assert waiting.next_at == 1141 and waiting.ends_at == m.ends_at + 96
+        assert len(waiting.tiles) == 1 and timing.elapsed(waiting, 1000, 1111) == 15
+        monkeypatch.setattr('time.time', lambda: 1140.99)
+        await cog.service.tick()
+        assert cog.store.get(m.id) == waiting
+        monkeypatch.setattr('time.time', lambda: 1141)
+        await cog.service.tick()
+        opened = cog.store.get(m.id)
+        assert opened.tiles[1].available_at == 1141 and opened.ends_at == waiting.ends_at
+        assert timing.elapsed(opened, 1000, 1141) == 45
+        cog.api.history.return_value = [submit(opened, 'Alice', 1148, 3)]
+        monkeypatch.setattr('time.time', lambda: 1154)
+        await cog.service.tick()
+        saved = cog.store.get(m.id)
+        assert saved.events[1]['solve_seconds'] == 7
+        assert timing.elapsed(saved, 1000, saved.events[1]['time']) == 52

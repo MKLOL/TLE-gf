@@ -56,7 +56,7 @@ async def test_failed_reveal_survives_restart_and_charges_no_hidden_time(monkeyp
         timer = cog._transitions[m.id][1]
         timer.cancel()
         await asyncio.gather(timer, return_exceptions=True)
-        clock[0] = 1080
+        clock[0] = 1085
         with monkeypatch.context() as patch:
             patch.setattr(board, 'edit', AsyncMock(side_effect=TimeoutError()))
             await cog.service.tick(on_blitz_update=cog.publish_pending)
@@ -85,7 +85,7 @@ async def test_failed_reveal_survives_restart_and_charges_no_hidden_time(monkeyp
         saved = db.get(m.id)
         assert not timing.delivering(saved) and not db.pending_boards()
         assert saved.tiles[-1].problem == problem and saved.tiles[-1].available_at == 1130
-        assert saved.ends_at == m.ends_at + 50 and saved.context['pauses'] == [[1080, 1130]]
+        assert saved.ends_at == m.ends_at + 50 and saved.context['pauses'] == [[1020, 1025], [1085, 1130]]
         assert problem.url in text(board.view)
         await cog.publish_feed()
         await cog.restore_boards()
@@ -156,12 +156,12 @@ async def test_successful_edit_followed_by_timeout_keeps_eligible_solve(monkeypa
         timer = cog._transitions[m.id][1]
         timer.cancel()
         await asyncio.gather(timer, return_exceptions=True)
-        monkeypatch.setattr('time.time', lambda: 1080)
+        monkeypatch.setattr('time.time', lambda: 1085)
         edit = board.edit
 
         async def lost_ack(**kwargs):
             await edit(**kwargs)
-            board.edited_at = datetime.fromtimestamp(1080.4, tz=timezone.utc)
+            board.edited_at = datetime.fromtimestamp(1085.4, tz=timezone.utc)
             raise TimeoutError()
 
         with monkeypatch.context() as patch:
@@ -172,8 +172,8 @@ async def test_successful_edit_followed_by_timeout_keeps_eligible_solve(monkeypa
         monkeypatch.setattr('time.time', lambda: 1100)
         await cog.restore_boards()
         saved = cog.store.get(m.id)
-        assert saved.tiles[-1].available_at == 1080 and saved.ends_at == m.ends_at
-        cog.api.history.return_value = [submit(saved, 'Alice', 1084, 2)]
+        assert saved.tiles[-1].available_at == 1085 and saved.ends_at == m.ends_at + 5
+        cog.api.history.return_value = [submit(saved, 'Alice', 1089, 2)]
         await cog.service.tick()
         assert [e['submission_id'] for e in cog.store.get(m.id).events] == [1, 2]
 
@@ -203,6 +203,13 @@ async def test_opening_follows_ac_and_retry_skips_closed_problem(monkeypatch, tm
         monkeypatch.setattr('time.time', lambda: observed)
         cog.api.history.return_value = [submit(m, 'Alice', 1020, 1)]
         await cog.service.tick(on_blitz_update=cog.publish_pending)
+        if pause:
+            waiting = cog.store.get(m.id)
+            assert waiting.next_at == observed + pause and len(waiting.tiles) == 1
+            assert waiting.events[0]['time'] == 1020 and waiting.ends_at == m.ends_at + 80
+            assert '00:05' in cog.store.pending_feed()[0][-1]
+            monkeypatch.setattr('time.time', lambda: observed + pause)
+            await cog.service.tick(on_blitz_update=cog.publish_pending)
         opened = cog.store.get(m.id)
         url = opened.tiles[1].problem.url
         assert url in text(board.view)

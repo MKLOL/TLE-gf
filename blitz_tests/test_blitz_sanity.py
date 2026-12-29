@@ -41,8 +41,11 @@ def test_late_verdict_has_same_deadline_regardless_of_prior_polls(pause, stamp):
         engine.apply_submissions(match, [submit(match, 'Alice', stamp, 1)], 1615)
         if stamp + pause < 1600:
             assert match.state == 'active'
-            assert match.ends_at - 1615 == 1600 - stamp - pause
-            assert match.tiles[1].available_at == 1615
+            assert match.ends_at - 1615 == 1600 - stamp
+            if pause:
+                assert match.next_at == 1615 + pause and len(match.tiles) == 1
+                engine.apply_submissions(match, [], match.next_at)
+            assert match.tiles[1].available_at == 1615 + pause
         else:
             assert match.state == 'finished' and match.winner == 'blue'
 
@@ -52,16 +55,19 @@ def test_fractional_reveal_preserves_last_eligible_second(pause):
     match = game(minutes=10, pause=pause, ratings=[900, 1100])
     match.context['kind'] = 'challenge'
     engine.apply_submissions(match, [submit(match, 'Alice', 1599 - pause, 1)], 1607.3)
+    if pause:
+        assert match.next_at == 1608 + pause
+        engine.apply_submissions(match, [], match.next_at)
     opened = match.tiles[-1].available_at
-    assert opened == 1608 and match.ends_at == opened + 1
+    assert opened == 1608 + pause and match.ends_at == opened + 1
     assert timing.elapsed(match, match.starts_at, opened) == 599
     engine.apply_submissions(match, [submit(match, 'Alice', opened - 1, 2),
-                                     submit(match, 'Bob', opened, 3)], 1615)
+                                     submit(match, 'Bob', opened, 3)], opened + 7)
     assert match.state == 'finished' and match.winner == 'red'
     assert match.events[-1]['submission_id'] == 3
 
 
-@pytest.mark.parametrize('pause_start', [1099, 1100, 1101, 1200])
+@pytest.mark.parametrize('pause_start', [1099, 1100, 1101, 1109, 1110, 1111, 1200])
 def test_pause_near_overdue_break_has_same_cost_before_and_after_judging(pause_start):
     for judged in (True, False):
         match = game(minutes=10)
@@ -72,8 +78,13 @@ def test_pause_near_overdue_break_has_same_cost_before_and_after_judging(pause_s
         timing.pause(match, pause_start)
         timing.resume(match, 1300)
         engine.apply_submissions(match, [accepted], 1310)
+        expected = max(1310, 1300 + 1110 - pause_start) if judged else 1370
+        if expected > 1310:
+            assert match.next_at == expected
+            engine.apply_submissions(match, [], expected)
         opened = match.tiles[-1].available_at
-        assert opened == 1310 and match.ends_at - opened == 500
+        assert opened == expected
+        assert match.ends_at - opened == 500
         assert timing.elapsed(match, match.starts_at, opened) == 100
 
 

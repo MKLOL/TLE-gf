@@ -12,7 +12,6 @@ from blitz_tests.test_blitz_preplay_timeout import scheduled
 from blitz_tests.test_standalone_blitz import prepare
 from tle.blitz import timing
 
-
 pytestmark = pytest.mark.asyncio
 
 
@@ -28,7 +27,7 @@ async def test_delayed_edit_protects_clock_and_rejects_unseen_solve(monkeypatch,
         timer = cog._transitions[game.id][1]
         timer.cancel()
         await asyncio.gather(timer, return_exceptions=True)
-        now[0] = 1080
+        now[0] = 1085
         edit = board.edit
 
         async def slow(**kwargs):

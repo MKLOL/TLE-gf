@@ -96,7 +96,7 @@ def rules(match=None):
         pause = match.blitz['pause']
         timing = ''
         if len(match.blitz['ratings']) > 1:
-            timing = (f'The next problem opens {pause}s after a solve. The clock keeps running. '
+            timing = (f'The next problem opens {pause}s after the bot confirms a solve. Breaks count toward the time limit. '
                       if pause else 'The next problem opens immediately after a solve. ')
         embed.add_field(name='Solve or skip', inline=False,
             value=timing + 'Skips are immediate and final. They score zero and discard pending submissions.')
@@ -107,7 +107,8 @@ def rules(match=None):
         value='First correct submission takes the points. Wrong answers cost nothing. '
               'If two submissions land in the same second, the smaller submission ID wins.')
     embed.add_field(name='Time limit', inline=False,
-        value='Breaks start at the winning submission time and count toward the deadline. '
+        value='Solve times use the submission timestamp. The break starts when the bot confirms the AC. '
+              'Breaks count toward the time limit. Judging delays are credited back. '
               'The match ends when time runs out or the last problem is solved. '
               'Highest score wins. Equal scores draw.')
     if match:

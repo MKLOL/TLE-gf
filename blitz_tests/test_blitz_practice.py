@@ -223,33 +223,33 @@ async def test_custom_practice_clock_breaks_and_saved_settings(monkeypatch, tmp_
         m, = cog.store.live()
         assert m.starts_at == 1000 and m.ends_at == 1720
         card = display.rules(m)
-        assert '15s' in card.description and '15s after a solve' in card.fields[0].value
+        assert '15s' in card.description and '15s after the bot confirms a solve' in card.fields[0].value
 
         cog.api.history.return_value = [submit(m, 'Alice', 1007, 1)]
         monkeypatch.setattr('time.time', lambda: 1012)
         await cog.service.tick()
         m = cog.store.get(m.id)
-        assert m.next_at == 1022 and not judge.current(m)
+        assert m.next_at == 1027 and not judge.current(m)
         board = BlitzBoard(cog, m)
-        assert 'Solved A for 2 pts' in text(board) and '1022:R' in text(board)
+        assert 'Solved A for 2 pts' in text(board) and '1027:R' in text(board)
         assert 'End practice' in str(board.to_components()) and 'Skip B' not in str(board.to_components())
-        monkeypatch.setattr('time.time', lambda: 1021)
+        monkeypatch.setattr('time.time', lambda: 1026)
         await cog.service.tick()
         assert len(cog.store.get(m.id).tiles) == 1
-        monkeypatch.setattr('time.time', lambda: 1022)
+        monkeypatch.setattr('time.time', lambda: 1027)
         await cog.service.tick()
         m = cog.store.get(m.id)
-        assert judge.current(m).available_at == 1022
+        assert judge.current(m).available_at == 1027
 
-        monkeypatch.setattr('time.time', lambda: 1024)
+        monkeypatch.setattr('time.time', lambda: 1029)
         await BlitzBoard(cog, m).act(click(), 'pass-1')
         m = cog.store.get(m.id)
-        assert judge.current(m).available_at == 1024 and m.ends_at == 1720
-        monkeypatch.setattr('time.time', lambda: 1725)
+        assert judge.current(m).available_at == 1029 and m.ends_at == 1725
+        monkeypatch.setattr('time.time', lambda: 1730)
         await cog.service.tick()
         await cog.competition_runtime.tick()
         done = cog.store.get(m.id)
-        assert done.finish_reason == 'time' and done.finished_at == 1720
+        assert done.finish_reason == 'time' and done.finished_at == 1725
         assert not done.context['result']['rated']
 
         saved = (await slash(bot, channel, 'practice', custom=True))['view']

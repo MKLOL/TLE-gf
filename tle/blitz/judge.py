@@ -116,24 +116,26 @@ def waiting(match):
             and not timing.paused(match) and len(match.events) == len(match.tiles))
 
 
+def start_break(match, stamp, now):
+    """Score at submission time and start the full break when the bot confirms the AC."""
+    confirmed = math.ceil(now)
+    match.next_at = confirmed + match.blitz['pause']
+    # Do not prolong a finished game just to wait out an unplayable break.
+    # A previously pending verdict may still restore a playable next slot.
+    if match.next_at >= match.ends_at + timing.elapsed(match, stamp, confirmed):
+        return
+    timing.credit_wait(match, stamp, confirmed)
+    match.state = 'active'
+    if not match.blitz['pause']:
+        reveal(match, confirmed)
+
+
 def open_after_break(match, now):
     """Only call with a complete preflight or full history for this break."""
     if not waiting(match) or now < match.next_at:
         return False
-    # Use the same whole-second boundary for compensation and eligibility.
-    # Rounding down here can consume the last playable second before reveal.
-    start, end = match.next_at, math.ceil(now)
-    if end > start:
-        # A late AC can predate a moderator pause or a skip vote. That
-        # interval has already been credited, so merge it into this hold.
-        pauses = match.context.setdefault('pauses', [])
-        match.ends_at += timing.elapsed(match, start, end)
-        while pauses and pauses[-1][1] >= start:
-            a, b = pauses.pop()
-            start, end = min(start, a), max(end, b)
-        pauses.append([start, end])
-    # A pending verdict can move the match into settlement before the AC
-    # arrives. Its submission time still decides whether play can resume.
+    end = math.ceil(now)
+    timing.credit_wait(match, match.next_at, end)
     match.state, match.last_error = 'active', None
     reveal(match, end)
     return True
@@ -214,16 +216,12 @@ def apply(match, submissions, now, grace, observed_before, *, verdicts=None):
                 reason = 'lineup-complete' if any(e.get('action') == 'skip' for e in match.events) else 'all-solved'
                 complete(match, stamp, reason)
             else:
-                # Poll latency counts toward the break. Never accept a solve on
-                # the next problem before it has actually been revealed.
-                match.next_at = timing.break_until(match, stamp)
+                start_break(match, stamp, now)
             break
         attempts_changed = wrong != tile.blitz_wrong
         tile.blitz_wrong = dict(wrong)
-    if match.state != 'finished':
-        # An outage may hide the winning submission until after the whole
-        # break, even past the original deadline. Restore that lost interval
-        # just as we would if the win had been saved before the outage.
+    if match.state in ('active', 'settling'):
+        # A restart or a slow preflight can delay a previously saved reveal.
         if open_after_break(match, now):
             return True
         if now >= match.ends_at:
