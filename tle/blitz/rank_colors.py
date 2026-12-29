@@ -19,16 +19,20 @@ PALETTE = {
 }
 
 
-def draw_label(draw, xy, text, *, font, anchor, fill, rank=None):
+def draw_label(draw, xy, text, *, font, anchor, fill, rank=None, legendary_initial=None):
     """Keep the entire label aligned even when its first character changes color."""
     if rank == LEGENDARY and text:
         x, y = xy
         width = font.getlength(text)
         if anchor == 'mm':
             x -= round(width / 2)
-        # Give black just enough contrast against both dark row backgrounds.
-        draw.text((x, y), text[0], font=font, anchor='lm', fill='#000000',
-                  stroke_width=1, stroke_fill='#CDD1D8')
+        # Keep the outlined black initial for handles. Ratings use a solid
+        # first digit so all four digits have the same weight at Discord size.
+        if legendary_initial is None:
+            draw.text((x, y), text[0], font=font, anchor='lm', fill='#000000',
+                      stroke_width=1, stroke_fill='#CDD1D8')
+        else:
+            draw.text((x, y), text[0], font=font, anchor='lm', fill=legendary_initial)
         text = text[1:]
         xy, anchor = (x + round(width - font.getlength(text)), y), 'lm'
     draw.text(xy, text, font=font, anchor=anchor, fill=PALETTE.get(rank, fill))

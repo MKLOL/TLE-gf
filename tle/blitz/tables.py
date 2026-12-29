@@ -63,7 +63,7 @@ class Table:
                     break
                 size -= 1
             draw_label(draw, (round(x * SCALE), round(y * SCALE)), value,
-                       fill=color, font=face, anchor=anchor, rank=rank)
+                       fill=color, font=face, anchor=anchor, rank=rank, legendary_initial=TEXT)
 
         for i in range(0, len(self.rows), 2):
             top = head + i * step
@@ -105,7 +105,8 @@ class Table:
                     is_rating = row_type == 'rating' or kind == 'rating' or band
                     rank = rating2rank(int(value)).title if is_rating else None
                     size = 14 if self.bands or compact else 15
-                    label(mid, y, value, size, j == 0, color, limit=w-6, rank=rank)
+                    bold = j == 0 or compact or bool(self.bands)
+                    label(mid, y, value, size, bold, color, limit=w-6, rank=rank)
             x += w
         return image
 

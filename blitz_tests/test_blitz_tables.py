@@ -54,7 +54,7 @@ def test_lineup_ratings_use_handle_colors():
     [2100, 2300, 2500, 2700, 2900, 3100, 3300],
     [2100, 2300, 2400, 2500, 2600, 2900, 3000, 3100, 3500],
 ])
-def test_high_ratings_match_handle_styles(ratings):
+def test_high_ratings_keep_rank_colors_and_a_solid_legendary_initial(ratings):
     table = tables.lineup(rules.schedule(ratings))
     with Image.open(BytesIO(table.render())) as image:
         for i, rating in enumerate(ratings):
@@ -74,16 +74,17 @@ def test_high_ratings_match_handle_styles(ratings):
                             else '#FF3030' if rating < 2600 else '#FF4D6D')
                 assert ImageColor.getrgb(expected) in colors and (0, 0, 0) not in colors
             else:
-                # Only the first digit is black. The remaining digits stay red.
-                split = round((pixels.width - typeface(28, False, False).getlength('00')) / 2)
+                split = round((pixels.width - typeface(28, True, False).getlength('00')) / 2)
                 first = pixels.crop((0, 0, split, pixels.height))
                 rest = pixels.crop((split, 0, pixels.width, pixels.height))
-                assert (0, 0, 0) in {rgb for _, rgb in first.getcolors(20000)}
+                initial = ImageColor.getrgb(tables.TEXT)
+                assert (0, 0, 0) not in colors
+                assert initial in {rgb for _, rgb in first.getcolors(20000)}
                 other = {rgb for _, rgb in rest.getcolors(20000)}
-                assert (255, 0, 0) in other and (0, 0, 0) not in other
+                assert (255, 0, 0) in other and initial not in other
 
 
-def test_lineup_and_divisions_use_regular_digits(monkeypatch):
+def test_lineup_and_divisions_use_bold_digits(monkeypatch):
     faces = {}
     draw_text = ImageDraw.ImageDraw.text
 
@@ -93,12 +94,17 @@ def test_lineup_and_divisions_use_regular_digits(monkeypatch):
         return draw_text(draw, xy, text, *args, **kwargs)
 
     monkeypatch.setattr(ImageDraw.ImageDraw, 'text', record_font)
-    regular = typeface(28, False, False)
-    for table in (tables.lineup(rules.schedule([900, 1900])), tables.divisions()):
+    bold = typeface(28, True, False)
+    for table in (tables.lineup(rules.schedule([900, 1900])),
+                  tables.lineup(rules.schedule([900, 1900, 2400, 2600, 3000, 3100, 3500])),
+                  tables.divisions()):
         faces.clear()
         table._image()
-        for value in ('900', '1900', '2'):
-            assert faces[value] == (regular.getname(), regular.size)
+        values = ['900', '1900', '2']
+        if isinstance(table, tables.Lineup):
+            values.extend(['3', '000', '12'])
+        for value in values:
+            assert faces[value] == (bold.getname(), bold.size)
 
 
 def test_stats_snapshot_and_clock():
