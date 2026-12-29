@@ -43,7 +43,7 @@ async def test_pause_survives_restart_and_ignores_paused_submissions(monkeypatch
         pause = buttons(board.view)['Pause']
         monkeypatch.setattr('time.time', lambda: 1020)
         with pytest.raises(BlitzError, match='Moderator'):
-            await pause.callback(click(manager=False))
+            await pause.callback(click(THIRD, manager=False))
         staff = click(THIRD)
         staff.user.roles = [SimpleNamespace(name=role)]
         await pause.callback(staff)
@@ -138,13 +138,13 @@ async def test_board_actions_and_opponent_only_consent(monkeypatch, tmp_path):
                 await vote.agree.callback(actor)
         await vote.decline.callback(reply(thread))
         assert vote_message.view is None and 'declined' in vote_message.content
-        assert cog.store.get(m.id) == m and not cog.skip_votes
+        assert cog.store.get(m.id) == m and not cog.duel_votes
         with pytest.raises(BlitzError, match='closed'):
             await vote.agree.callback(reply(thread))
         await harness.invoke(bot, channel, ';blitz skip', user_id=OTHER)
         assert thread.messages[-1].allowed_mentions.to_dict()['users'] == [3]
         await thread.messages[-1].view.on_timeout()
-        assert not cog.skip_votes and 'expired' in thread.messages[-1].content
+        assert not cog.duel_votes and 'expired' in thread.messages[-1].content
         assert cog.store.get(m.id) == m
 
 
@@ -160,7 +160,7 @@ async def test_approved_reroll_resumes_same_slot_and_ignores_old_submissions(mon
         assert thread.messages[-1].content == 'Skip agreed. Finding a new **A**…'
         assert 'Finding a new problem A' in text(board.view) and 'Clock paused' in text(board.view)
         assert set(buttons(board.view)) == {'Rules', 'Solves'}
-        assert not cog.skip_votes
+        assert not cog.duel_votes
         with pytest.raises(BlitzError, match='closed'):
             await vote.agree.callback(reply(thread))
         old = m.tiles[0].problem
@@ -243,7 +243,7 @@ async def test_vote_closes_when_problem_solved(monkeypatch, tmp_path):
         cog.api.history.return_value = [submit(m, 'Alice', 1018, 1)]
         monkeypatch.setattr('time.time', lambda: 1024)
         await cog.service.tick(on_blitz_update=cog.publish_pending)
-        assert thread.messages[-1].view is None and not cog.skip_votes
+        assert thread.messages[-1].view is None and not cog.duel_votes
         with pytest.raises(BlitzError, match='closed'):
             await vote.agree.callback(reply(thread))
         assert cog.store.get(m.id).events[0]['team'] == 'blue'

@@ -9,10 +9,24 @@ from tle.blitz.model import BlitzError
 from . import display, judge, rules, timing
 
 
+def change_clock(match, action, *, staff):
+    if action == 'pause':
+        timing.pause(match, time.time())
+        if not staff:
+            match.context['player_pause'] = True
+        status = 'Duel paused by a moderator.' if staff else 'Duel paused.'
+        return status + ' Submissions during the pause won’t count.'
+    timing.resume(match, time.time())
+    match.context.pop('player_pause', None)
+    return 'Duel resumed by a moderator.' if staff else 'Duel resumed.'
+
+
 async def toggle_pause(cog, saved, interaction, action):
-    if not is_moderator(interaction.user):
-        raise BlitzError('Only an Admin or Moderator can pause or resume a duel.')
-    await interaction.response.defer()
+    staff = is_moderator(interaction.user)
+    uid = interaction.user.id
+    if not staff and uid not in display.duel_users(saved):
+        raise BlitzError('Only the two players, an Admin or a Moderator can control the clock.')
+    await interaction.response.defer(ephemeral=not staff, thinking=not staff)
     async with cog.service.lock(saved.guild_id, saved.channel_id):
         match = cog.store.get(saved.id)
         if not display.duel_users(match) or match.guild_id != interaction.guild_id:
@@ -21,71 +35,104 @@ async def toggle_pause(cog, saved, interaction, action):
             raise BlitzError('The clock is held until the board updates.')
         if match.context.get('reroll'):
             raise BlitzError('The clock resumes automatically after the problem check.')
-        if action == 'pause':
-            timing.pause(match, time.time())
-            note = 'Duel paused by a moderator. Submissions during the pause won’t count.'
+        if staff:
+            note = change_clock(match, action, staff=True)
+            cog.store.save(match, feed=[note])
+            changed = True
         else:
-            timing.resume(match, time.time())
-            note = 'Duel resumed by a moderator.'
-        cog.store.save(match, feed=[note])
-    await cog.publish_pending(match)
-
-
-def can_skip(match, key):
-    tile = judge.current(match)
-    return bool(tile and tile.problem.key == key and display.playing(match))
+            if action == 'resume' and timing.paused(match) and not match.context.get('player_pause'):
+                raise BlitzError('Only an Admin or Moderator can lift a moderator pause.')
+            changed = await request_vote(cog, match, uid, action)
+    if changed:
+        await cog.publish_pending(match)
+    if not staff:
+        status = 'agreed' if changed else 'requested'
+        await interaction.followup.send(f'{action.title()} {status} in <#{match.channel_id}>.', ephemeral=True)
 
 
 async def request_skip(cog, saved, uid, key):
     async with cog.service.lock(saved.guild_id, saved.channel_id):
         match = cog.store.get(saved.id)
-        users = display.duel_users(match)
-        if uid not in users:
-            raise BlitzError('Only the two players can request a skip.')
-        if not can_skip(match, key):
+        await request_vote(cog, match, uid, 'skip', key)
+
+
+async def request_vote(cog, match, uid, action, key=None):
+    """Called under the match lock. Two matching clock clicks also count as agreement."""
+    users = display.duel_users(match)
+    if uid not in users:
+        raise BlitzError(f'Only the two players can request a {action}.')
+    if prior := cog.duel_votes.get(match.id):
+        if prior.open_for(match):
+            if prior.opponent == uid and prior.action == action and action != 'skip':
+                await prior.resolve(match, True)
+                return True
+            raise BlitzError(f'There’s already a {prior.action} request in <#{match.channel_id}>.')
+        await prior.close()
+    opponent = next(user for user in users if user != uid)
+    vote = DuelVote(cog, match, opponent, action, key)
+    if not vote.open_for(match):
+        if action == 'skip':
             raise BlitzError('That problem is no longer open. Check the current board.')
-        if prior := cog.skip_votes.get(match.id):
-            if prior.open_for(match):
-                raise BlitzError(f'There’s already a skip request in <#{match.channel_id}>.')
-            await prior.close('Skip request closed.')
-        opponent = next(user for user in users if user != uid)
-        letter = rules.LETTERS[len(match.events)]
-        thread = cog.bot.get_channel(match.channel_id) or await cog.bot.fetch_channel(match.channel_id)
-        vote = SkipVote(cog, match, opponent, key, letter)
-        allowed = discord.AllowedMentions.none()
-        allowed.users = [discord.Object(id=opponent)]
-        vote.message = await thread.send(
-            content=f'<@{opponent}>, <@{uid}> wants to skip **{letter}**. Agree to replace it?\n'
-                    f'-# Same rating and points. Expires <t:{int(vote.deadline)}:R>.',
-            view=vote, allowed_mentions=allowed)
-        cog.skip_votes[match.id] = vote
+        raise BlitzError('The clock has changed. Check the current board.')
+    thread = cog.bot.get_channel(match.channel_id) or await cog.bot.fetch_channel(match.channel_id)
+    allowed = discord.AllowedMentions.none()
+    allowed.users = [discord.Object(id=opponent)]
+    vote.message = await thread.send(content=vote.prompt(uid), view=vote, allowed_mentions=allowed)
+    cog.duel_votes[match.id] = vote
+    return False
 
 
-class SkipVote(discord.ui.View):
-    """An unanswered vote never stops the clock or changes the saved game."""
-    def __init__(self, cog, match, opponent, key, letter):
+class DuelVote(discord.ui.View):
+    """An unanswered request never changes the saved game or clock."""
+    def __init__(self, cog, match, opponent, action, key):
         super().__init__(timeout=60)
-        self.cog, self.match_id, self.key = cog, match.id, key
+        self.cog, self.match_id = cog, match.id
         self.guild, self.thread = match.guild_id, match.channel_id
-        self.opponent, self.letter = opponent, letter
-        self.deadline = min(time.time() + 60, match.ends_at)
+        self.opponent, self.action, self.key = opponent, action, key
+        self.position = len(match.events), len(match.tiles)
+        self.letter = rules.LETTERS[len(match.events)] if action == 'skip' and judge.current(match) else None
+        self.deadline = time.time() + 60
+        # A paused duel can outlive its original deadline.
+        if action != 'resume' and match.ends_at is not None:
+            self.deadline = min(self.deadline, match.ends_at)
         self.message = None
 
-    def open_for(self, match):
-        return time.time() < self.deadline and can_skip(match, self.key)
+    def prompt(self, uid):
+        if self.action == 'skip':
+            request = f'skip **{self.letter}**. Agree to replace it?'
+            detail = 'Same rating and points.'
+        else:
+            request = f'**{self.action}** the duel. Do you agree?'
+            detail = 'The clock keeps running.' if self.action == 'pause' else 'The clock stays paused.'
+        return (f'<@{self.opponent}>, <@{uid}> wants to {request}\n'
+                f'-# {detail} Expires <t:{int(self.deadline)}:R>.')
 
-    async def close(self, note):
-        if self.cog.skip_votes.get(self.match_id) is not self:
+    def open_for(self, match):
+        if (time.time() >= self.deadline or self.opponent not in display.duel_users(match)
+                or timing.delivering(match) or match.context.get('reroll')):
+            return False
+        if self.action == 'resume':
+            return timing.paused(match) and bool(match.context.get('player_pause'))
+        if not display.playing(match) or self.position != (len(match.events), len(match.tiles)):
+            return False
+        if self.action == 'skip':
+            tile = judge.current(match)
+            return bool(tile and tile.problem.key == self.key)
+        return True
+
+    async def close(self, note=None):
+        if self.cog.duel_votes.get(self.match_id) is not self:
             return
-        self.cog.skip_votes.pop(self.match_id)
+        self.cog.duel_votes.pop(self.match_id)
         self.stop()
+        note = note or f'{self.action.title()} request closed.'
         try:
             await self.message.edit(content=note, view=None, allowed_mentions=discord.AllowedMentions.none())
-        except discord.HTTPException:
-            self.cog.logger.warning('Could not remove skip controls for %s', self.match_id)
+        except (discord.HTTPException, OSError):
+            self.cog.logger.warning('Could not remove %s controls for %s', self.action, self.match_id)
 
     async def on_timeout(self):
-        await self.close(f'Skip request for **{self.letter}** expired.')
+        await self.close(f'{self.action.title()} request expired.')
 
     @discord.ui.button(label='Agree', style=discord.ButtonStyle.primary)
     async def agree(self, interaction, button):
@@ -102,17 +149,27 @@ class SkipVote(discord.ui.View):
         await interaction.response.defer()
         async with self.cog.service.lock(self.guild, self.thread):
             match = self.cog.store.get(self.match_id)
-            if (self.cog.skip_votes.get(self.match_id) is not self or not self.open_for(match)
-                    or self.opponent not in display.duel_users(match)):
-                await self.close('Skip request closed.')
-                raise BlitzError('This skip request has closed.')
-            if not accepted:
-                return await self.close(f'Skip declined. Keep playing **{self.letter}**.')
+            if self.cog.duel_votes.get(self.match_id) is not self or not self.open_for(match):
+                await self.close()
+                raise BlitzError(f'This {self.action} request has closed.')
+            await self.resolve(match, accepted)
+        if accepted:
+            await self.cog.publish_pending(match)
+
+    async def resolve(self, match, accepted):
+        if not accepted:
+            note = f'{self.action.title()} declined.'
+            if self.action == 'skip':
+                note += f' Keep playing **{self.letter}**.'
+            return await self.close(note)
+        if self.action == 'skip':
             timing.pause(match, time.time())
             match.context['reroll'] = self.key
-            self.cog.store.save(match)
-            await self.close(f'Skip agreed. Finding a new **{self.letter}**…')
-        await self.cog.publish_pending(match)
+            note = f'Skip agreed. Finding a new **{self.letter}**…'
+        else:
+            note = change_clock(match, self.action, staff=False)
+        self.cog.store.save(match)
+        await self.close(note)
 
     async def on_error(self, interaction, error, item):
         from .board import BlitzBoard

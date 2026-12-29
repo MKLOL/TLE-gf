@@ -107,7 +107,8 @@ def rules(match=None):
         value='First correct submission takes the points. Wrong answers cost nothing. '
               'If two submissions land in the same second, the smaller submission ID wins.')
     embed.add_field(name='Time limit', inline=False,
-        value='Breaks count toward the deadline. The match ends when time runs out or the last problem is solved. '
+        value='Breaks start at the winning submission time and count toward the deadline. '
+              'The match ends when time runs out or the last problem is solved. '
               'Highest score wins. Equal scores draw.')
     if match:
         if match.demo:
@@ -119,6 +120,8 @@ def rules(match=None):
             'Times are hours and minutes. Choose **Solves** for minutes and seconds.' +
             (' Players can also resign there.' if playing(match) and not match.demo and not duel_users(match) else '')))
         if duel_users(match):
+            embed.add_field(name='Pause and resume', inline=False, value=(
+                'Both players must agree. Moderators can act immediately and only staff can lift a moderator pause.'))
             embed.add_field(name='Skip', inline=False, value=(
                 'Both players must agree in the thread. The clock pauses while the bot finds a new problem '
                 'of the same rating. Its letter and points stay the same.'))
@@ -323,7 +326,8 @@ def stage(match, *, frame=None, active=None):
     if timing.paused(match):
         if match.context.get('reroll'):
             return f'**Finding a new problem {LETTERS[index]}…**\n-# Clock paused'
-        return '**Paused**\n-# Submissions during the pause won’t count.'
+        label = 'Paused' if match.context.get('player_pause') else 'Paused by a moderator'
+        return f'**{label}**\n-# Submissions during the pause won’t count.'
     if waiting(match) and match.next_at <= time.time():
         return f'**Opening problem {LETTERS[index]}…**\n-# Clock paused'
     if match.state == 'settling' or not (playing(match) if active is None else active):

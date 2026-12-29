@@ -56,7 +56,7 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
         self._game_tasks = {}
         self._countdowns = {}
         self._transitions = {}
-        self.skip_votes = {}
+        self.duel_votes = {}
         self._publish_retry_at = {}
 
     async def cog_load(self):
@@ -81,7 +81,7 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
         for view in getattr(self.bot, 'persistent_views', ()):
             if getattr(view, 'cog', None) is self:
                 view.stop()
-        for vote in list(self.skip_votes.values()):
+        for vote in list(self.duel_votes.values()):
             vote.stop()
         timers = list(self._game_tasks.values()) + list(self._countdowns.values())
         timers.extend(task for _, task in self._transitions.values())
@@ -202,9 +202,9 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
             self.store.queue_board(match)
         else:
             self.store.mark_published(match)
-        vote = getattr(self, 'skip_votes', {}).get(match.id)
+        vote = getattr(self, 'duel_votes', {}).get(match.id)
         if vote and not vote.open_for(match):
-            await vote.close('Skip request closed.')
+            await vote.close()
         if countdown in ('ready', 'sent') and match.id not in self._countdowns:
             self._countdowns[match.id] = asyncio.create_task(self.open_after_countdown(match))
 
