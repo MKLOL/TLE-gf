@@ -300,6 +300,14 @@ class StandaloneMixin:
     @blitz.command(name='skip', description='Ask to replace the current duel problem or skip a solo problem.')
     async def skip(self, ctx):
         match = self.game_here(ctx)
+        # A history fetch can hold the match lock for the entire setup.
+        # Never queue a command against a first problem nobody has seen yet.
+        if match.state == 'scheduled':
+            if match.last_error:
+                raise BlitzError(f'Problem A isn’t open yet. {match.last_error}')
+            if match.context.get('duel_countdown') == 'sent' and match.scheduled_at > time.time():
+                raise BlitzError(f'Problem A opens <t:{int(match.scheduled_at)}:R>.')
+            raise BlitzError('Still preparing the match. Wait for problem A to open before skipping.')
         await ctx.defer(ephemeral=True)
         if match.context.get('kind') == 'challenge':
             from tle.blitz.duel_controls import request_skip

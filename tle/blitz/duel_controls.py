@@ -126,6 +126,10 @@ async def request_vote(cog, match, uid, action, key=None):
     vote = DuelVote(cog, match, opponent, action, key)
     if not vote.open_for(match):
         if action == 'skip':
+            if match.state in ('cancelled', 'finished'):
+                raise BlitzError('This duel was cancelled.' if match.state == 'cancelled' else 'This duel has ended.')
+            if not display.playing(match) or match.next_at is not None:
+                raise BlitzError(display.stage(match))
             raise BlitzError('That problem is no longer open. Check the current board.')
         raise BlitzError('The clock has changed. Check the current board.')
     thread = cog.bot.get_channel(match.channel_id) or await cog.bot.fetch_channel(match.channel_id)

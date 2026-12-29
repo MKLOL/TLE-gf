@@ -3,11 +3,13 @@ import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
+from discord.ext import commands
 
+from blitz_tests import command_harness as harness
 from blitz_tests.helpers import OTHER, runtime
 from blitz_tests.test_blitz_controls import duel
 from blitz_tests.test_blitz_queue_timeout import queue
-from blitz_tests.test_standalone_blitz import prepare
+from blitz_tests.test_standalone_blitz import prepare, slash
 from tle.blitz import timing
 from tle.blitz.model import BlitzError
 from tle.blitz.store import BlitzStore
@@ -47,6 +49,37 @@ async def check_cancelled(cog, game, rated):
     for uid in [3, OTHER] if rated else [3]:
         assert cog.store.rating(1, uid)['games'] == 0
         cog.competitions.require_available(1, [uid])
+
+
+@pytest.mark.parametrize('rated', [True, False])
+async def test_skip_during_setup_explains_retry_without_queuing_a_skip(monkeypatch, tmp_path, rated):
+    bot, cog, _, _ = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        game, _ = await scheduled(cog, rated)
+        thread = harness.Channel()
+        thread.id = game.channel_id
+        cog.api.history.side_effect = BlitzError('Could not verify the submission history. Retrying shortly.')
+        await cog.service.tick()
+        waiting = cog.store.get(game.id)
+        # A slow user.status read holds the game lock. Don't wait behind it or
+        # redirect the original command to A once the board appears.
+        async with cog.service.lock(game.guild_id, game.channel_id):
+            with pytest.raises(commands.CommandInvokeError, match='Problem A.*submission history'):
+                await asyncio.wait_for(harness.invoke(bot, thread, ';blitz skip'), 1)
+        error = await slash(bot, thread, 'skip', expect_error=True)
+        assert 'Retrying shortly' in error['embed'].description
+        assert not cog.duel_votes and cog.store.get(game.id) == waiting
+        cog.api.history.side_effect = None
+        monkeypatch.setattr('time.time', lambda: 1010)
+        await cog.service.tick(on_blitz_update=cog.publish_pending)
+        if rated:
+            with pytest.raises(commands.CommandInvokeError, match='Problem A.*<t:1025:R>'):
+                await harness.invoke(bot, thread, ';blitz skip')
+            monkeypatch.setattr('time.time', lambda: 1025)
+            await cog.service.tick(on_blitz_update=cog.publish_pending)
+        opened = cog.store.get(game.id)
+        assert opened.state == 'active' and len(opened.tiles) == 1 and not opened.events
+        assert not cog.duel_votes
 
 
 @pytest.mark.parametrize('rated', [True, False])

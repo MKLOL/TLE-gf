@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import discord
 import pytest
+from discord.ext import commands
 
 from blitz_tests import command_harness as harness
 from blitz_tests.helpers import OTHER, THIRD, click, text
@@ -194,6 +195,27 @@ async def test_approved_reroll_resumes_same_slot_and_ignores_old_submissions(mon
         assert scored.events[0]['solve_seconds'] == 3 and scored.events[0]['points'] == 2
         assert clock(scored, 1062) == '`00:38`'
         assert 'Skip' not in buttons(board.view) and 'Resign' in buttons(board.view)
+
+
+async def test_skip_explains_a_pause_break_or_finished_duel(monkeypatch, tmp_path):
+    bot, cog, channel, people = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        m, board, thread = await duel(bot, cog, channel, people, monkeypatch)
+        here = harness.Channel()
+        here.id = thread.id
+        await buttons(board.view)['Pause'].callback(click())
+        with pytest.raises(commands.CommandInvokeError, match='Paused by a moderator'):
+            await harness.invoke(bot, here, ';blitz skip')
+        await buttons(board.view)['Resume'].callback(click())
+        cog.api.history.return_value = [submit(m, 'Alice', 1020, 1)]
+        monkeypatch.setattr('time.time', lambda: 1025)
+        await cog.service.tick(on_blitz_update=cog.publish_pending)
+        with pytest.raises(commands.CommandInvokeError, match='Problem B opens <t:1085:R>'):
+            await harness.invoke(bot, here, ';blitz skip')
+        cog.competitions.resign(cog.store.get(m.id), OTHER)
+        with pytest.raises(commands.CommandInvokeError, match='duel has ended'):
+            await harness.invoke(bot, here, ';blitz skip')
+        assert not cog.duel_votes and not thread.messages
 
 
 @pytest.mark.parametrize('case', ['ac', 'pending', 'same-rating', 'api', 'timeout', 'disconnect'])
