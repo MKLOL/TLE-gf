@@ -18,6 +18,7 @@ from tle.blitz.competition_views import (
     resign_embed,
 )
 from tle.blitz.duel_controls import moderate
+from tle.blitz.history import send_history
 from tle.blitz.model import BlitzError
 from tle.blitz.review import DuelReview
 from tle.blitz.season import DIVISIONS, division_label
@@ -88,6 +89,10 @@ class BlitzCommand(commands.HybridCommand):
         # moderator actions, routed through the same checks as /blitz mod.
         if self.name == 'duel' and not ctx.interaction:
             words = ctx.view.buffer[ctx.view.index:].split(maxsplit=1)
+            if words and words[0].casefold() == 'history':
+                ctx.view.skip_ws()
+                ctx.view.get_word()
+                return await self.cog.blitz_history.invoke(ctx)
             if words and words[0].casefold() in DUEL_CONTROLS:
                 return await self.cog.blitz_mod.invoke(ctx)
         await super().invoke(ctx)
@@ -96,6 +101,16 @@ class BlitzCommand(commands.HybridCommand):
         if ctx.interaction:
             return await super()._parse_arguments(ctx)
         words = StringView(ctx.view.read_rest())
+        if self.name == 'history':
+            words.skip_ws()
+            member = None
+            if not words.eof:
+                member = await duel_opponent(ctx, self.cog.service.accounts, words.get_quoted_word())
+                words.skip_ws()
+                if not words.eof:
+                    raise commands.TooManyArguments('Choose one player for Blitz history.')
+            ctx.args, ctx.kwargs = [self.cog, ctx], dict(member=member)
+            return
         opponent, division = None, None
         custom = unrated = False
         while not words.eof:
@@ -311,6 +326,10 @@ class StandaloneMixin:
     @blitz.command(name='stats', aliases=['profile'], description='See win rate and average solve time by position.')
     async def stats(self, ctx, member: Optional[discord.Member] = None):
         await self.private_reply(ctx, embed=duels.stats_card(self.store, ctx.guild.id, member or ctx.author))
+
+    @blitz_command(blitz, name='history', usage='[@player]', description='See completed Blitz duels and scores.')
+    async def blitz_history(self, ctx, member: Optional[discord.Member] = None):
+        await send_history(ctx, self.store, member or ctx.author)
 
     @blitz.command(name='rating', description='Plot Blitz Elo for up to five players.',
                    usage='[player] ...', ignore_extra=False)
