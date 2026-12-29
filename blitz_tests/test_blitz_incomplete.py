@@ -5,10 +5,10 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from blitz_tests.test_blitz import game, submit
+from blitz_tests.test_blitz import game, pool, submit
 from tle.blitz import engine, judge, reroll, timing
 from tle.blitz.codeforces import CodeforcesClient
-from tle.blitz.model import BlitzError, Match
+from tle.blitz.model import BlitzError, Match, new_match
 
 
 @pytest.mark.asyncio
@@ -26,6 +26,42 @@ async def test_malformed_attempt_aborts_the_entire_sweep(missing):
     api.query = AsyncMock(return_value=[submit(match, 'Bob', 1002, 2), first])
     with pytest.raises(BlitzError, match='Retrying'):
         await api.history('Alice', since=1000)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('since', [None, 1000])
+async def test_unnamed_gym_problem_preserves_other_attempts_and_scores(since):
+    match = game(ratings=[900])
+    gym = submit(match, 'Bob', 1001, 1)
+    gym['problem'] = dict(contestId=106606, index='1E', name='')
+    solve = submit(match, 'Bob', 1002, 2)
+    api = CodeforcesClient()
+    api.query = AsyncMock(return_value=[solve, gym])
+    history = await api.history('Bob', since=since)
+    assert history == [solve, gym]
+    if since is None:
+        new = new_match(1, 2, 3, blitz=match.blitz)
+        other = next(p for p in pool() if p.rating == 900 and p != match.tiles[0].problem)
+        engine.prepare(new, [match.tiles[0].problem, other], history, 1010)
+        assert judge.current(new).problem == other and not new.reserve
+    else:
+        engine.apply_submissions(match, history, 1010)
+        assert match.winner == 'red' and match.events[0]['submission_id'] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('problem', [
+    dict(contestId=1234, index='A', name=''),
+    dict(contestId=106606, index='', name=''),
+    dict(contestId=106606, index='1E'),
+    dict(contestId=106606, index='1E', name=None),
+    dict(index='1E', name=''),
+])
+async def test_unnamed_gym_exception_requires_a_known_identity(problem):
+    api = CodeforcesClient()
+    api.query = AsyncMock(return_value=[dict(id=1, creationTimeSeconds=1001, problem=problem)])
+    with pytest.raises(BlitzError, match='submission history'):
+        await api.history('Alice')
 
 
 @pytest.mark.asyncio

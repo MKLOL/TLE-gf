@@ -5,6 +5,7 @@ import time
 import aiohttp
 
 from tle.util import codeforces_common
+from tle.util.codeforces_api import GYM_ID_THRESHOLD
 
 from .model import BlitzError, Problem
 
@@ -48,10 +49,16 @@ def usable_submission(sub, *, scoring):
     problem = sub.get('problem')
     if not isinstance(problem, dict):
         return False
-    if not all(isinstance(problem.get(k), str) and problem[k] for k in ('index', 'name')):
+    if not isinstance(problem.get('index'), str) or not problem['index']:
         return False
+    contest_id = problem.get('contestId')
     # Non-contest problemsets such as acmsguru have no contestId.
-    if type(problem.get('contestId')) is not int and not problem.get('problemsetName'):
+    if type(contest_id) is not int and not problem.get('problemsetName'):
+        return False
+    # Some Gym submissions have an empty title. Keep their contest/index
+    # identity, but require titles for matching duplicate regular-round tasks.
+    gym = type(contest_id) is int and contest_id >= GYM_ID_THRESHOLD
+    if not isinstance(problem.get('name'), str) or (not problem['name'] and not gym):
         return False
     if not scoring:
         return True  # Only the problem identity matters for the initial pool.
