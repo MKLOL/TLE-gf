@@ -17,11 +17,19 @@ from tle.blitz.competition_views import (
     confirm_saved,
     resign_embed,
 )
+from tle.blitz.duel_controls import moderate
 from tle.blitz.model import BlitzError
 from tle.blitz.review import DuelReview
 from tle.blitz.season import DIVISIONS, division_label
 from tle.blitz.setup import BlitzDraft, BlitzSetup, PracticeDraft
 from tle.blitz.standings import deliver
+
+DUEL_CONTROLS = {
+    'skip_break': 'Open the next problem early',
+    'pause': 'Pause the duel immediately',
+    'resume': 'Resume a paused duel',
+    'reroll': 'Replace the open problem at the same rating',
+}
 
 
 def division_choices(keys=DIVISIONS):
@@ -73,6 +81,15 @@ def human_ids(*members):
 
 class BlitzCommand(commands.HybridCommand):
     """Allow flags on either side of a player name in prefix commands."""
+    async def invoke(self, ctx):
+        # Keep /blitz duel as a player challenge. The prefix form also accepts
+        # moderator actions, routed through the same checks as /blitz mod.
+        if self.name == 'duel' and not ctx.interaction:
+            words = ctx.view.buffer[ctx.view.index:].split(maxsplit=1)
+            if words and words[0].casefold() in DUEL_CONTROLS:
+                return await self.cog.blitz_mod.invoke(ctx)
+        await super().invoke(ctx)
+
     async def _parse_arguments(self, ctx):
         if ctx.interaction:
             return await super()._parse_arguments(ctx)
@@ -123,7 +140,7 @@ class StandaloneMixin:
                            description='Race on Codeforces problems.', extras={'rich_help': duels.rich_help})
     @commands.guild_only()
     async def blitz(self, ctx):
-        await self.private_reply(ctx, embed=duels.help_card())
+        await self.private_reply(ctx, embed=duels.help_card(staff=is_moderator(ctx.author)))
 
     @blitz.command(name='help', description='Show the main Blitz commands.')
     async def short_help(self, ctx):
@@ -144,6 +161,18 @@ class StandaloneMixin:
         if not opponent and not (unrated or division):
             return await self.blitz.callback(self, ctx)
         await DuelReview.open(self, ctx, ids, division, unrated=unrated)
+
+    @blitz.command(name='mod', ignore_extra=False, description='Manage a live Blitz duel in its thread. Moderators only.')
+    @app_commands.choices(action=[app_commands.Choice(name=name, value=name) for name in DUEL_CONTROLS])
+    async def blitz_mod(self, ctx, action: str = 'help'):
+        if not is_moderator(ctx.author):
+            raise BlitzError('Only an Admin or Moderator can use these controls in the duel thread.')
+        if action.casefold() == 'help':
+            lines = [f'`;blitz duel {name}` {detail}' for name, detail in DUEL_CONTROLS.items()]
+            card = discord.Embed(title='Blitz moderation', description='\n'.join(lines), color=rules.ACCENT)
+            card.set_footer(text='Use these controls in the duel thread. They apply without a player vote.')
+            return await self.private_reply(ctx, embed=card)
+        await moderate(self, ctx, action.casefold())
 
     @blitz_command(blitz, name='custom', aliases=['+custom'], description='Set duration, breaks, ratings and points for an unrated duel.')
     @division_choices(rules.DIVISIONS)

@@ -1,4 +1,5 @@
 """Player and staff actions on the shared Blitz board."""
+import math
 import time
 
 import discord
@@ -21,6 +22,62 @@ def change_clock(match, action, *, staff):
     return 'Duel resumed by a moderator.' if staff else 'Duel resumed.'
 
 
+def check_clock(match):
+    if timing.delivering(match):
+        raise BlitzError('The clock is held until the board updates.')
+    if match.context.get('reroll'):
+        raise BlitzError('The clock resumes automatically after the problem check.')
+
+
+def begin_reroll(match):
+    tile = judge.current(match)
+    if not tile or not display.playing(match):
+        raise BlitzError('There is no open problem to replace.')
+    timing.pause(match, time.time())
+    match.context['reroll'] = tile.problem.key
+
+
+def apply_control(match, action):
+    if match.state != 'active':
+        raise BlitzError('This duel is not active.')
+    check_clock(match)
+    if action in ('pause', 'resume'):
+        return change_clock(match, action, staff=True)
+    if timing.paused(match):
+        raise BlitzError('Resume the duel first.')
+    if action == 'reroll':
+        begin_reroll(match)
+        return f'A moderator requested a new **{rules.LETTERS[len(match.events)]}**. Clock paused.'
+    if action == 'skip_break':
+        now = math.ceil(time.time())
+        if not judge.waiting(match) or now >= match.next_at:
+            raise BlitzError('There is no break to skip.')
+        # Keep the normal preflight, recovery and visible-board checks. Only
+        # shorten this break. The next solve gets the configured duration.
+        match.next_at = now
+        match.last_error = match.last_poll = None
+        return f'A moderator skipped the break. Opening **{rules.LETTERS[len(match.events)]}**…'
+    raise BlitzError('Unknown control. Use `;blitz mod help`.')
+
+
+async def moderate(cog, ctx, action):
+    guild, channel = ctx.guild.id, ctx.channel
+    parent_id = getattr(channel, 'parent_id', None)
+    if not parent_id:
+        raise BlitzError('Run this command in the active Blitz duel thread.')
+    await ctx.defer(ephemeral=True)
+    # Never infer a duel from the parent channel or the moderator's own games.
+    async with cog.service.lock(guild, channel.id):
+        match = cog.store.latest(guild, channel.id)
+        if not display.duel_users(match) or match.context.get('board_channel') != parent_id:
+            raise BlitzError('Run this command in the active Blitz duel thread.')
+        note = apply_control(match, action)
+        cog.store.save(match, feed=[note])
+    await cog.publish_pending(match)
+    if ctx.interaction:
+        await ctx.send(note, ephemeral=True)
+
+
 async def toggle_pause(cog, saved, interaction, action):
     staff = is_moderator(interaction.user)
     uid = interaction.user.id
@@ -31,15 +88,12 @@ async def toggle_pause(cog, saved, interaction, action):
         match = cog.store.get(saved.id)
         if not display.duel_users(match) or match.guild_id != interaction.guild_id:
             raise BlitzError('This duel is unavailable.')
-        if timing.delivering(match):
-            raise BlitzError('The clock is held until the board updates.')
-        if match.context.get('reroll'):
-            raise BlitzError('The clock resumes automatically after the problem check.')
         if staff:
-            note = change_clock(match, action, staff=True)
+            note = apply_control(match, action)
             cog.store.save(match, feed=[note])
             changed = True
         else:
+            check_clock(match)
             if action == 'resume' and timing.paused(match) and not match.context.get('player_pause'):
                 raise BlitzError('Only an Admin or Moderator can lift a moderator pause.')
             changed = await request_vote(cog, match, uid, action)
@@ -163,8 +217,7 @@ class DuelVote(discord.ui.View):
                 note += f' Keep playing **{self.letter}**.'
             return await self.close(note)
         if self.action == 'skip':
-            timing.pause(match, time.time())
-            match.context['reroll'] = self.key
+            begin_reroll(match)
             note = f'Skip agreed. Finding a new **{self.letter}**…'
         else:
             note = change_clock(match, self.action, staff=False)

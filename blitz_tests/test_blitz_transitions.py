@@ -132,3 +132,52 @@ async def test_agreed_skip_does_not_wait_for_another_judge_tick(monkeypatch, tmp
         assert saved.tiles[0].problem != m.tiles[0].problem and saved.ends_at == m.ends_at + 3
         assert saved.tiles[0].problem.url in text(board.view)
         assert not cog._transitions and not saved.context.get('reroll')
+
+
+async def test_skip_break_during_preflight_cannot_release_a_new_check(monkeypatch, tmp_path):
+    from blitz_tests import command_harness as harness
+    from blitz_tests.test_blitz_debug import staff
+
+    bot, cog, channel, people = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        cog.store.track_reveals = True
+        m, board, clock = await intermission(bot, cog, channel, people, monkeypatch)
+        staff(monkeypatch)
+        thread = harness.Channel()
+        thread.id, thread.parent_id = m.channel_id, m.context['board_channel']
+        checking, cancelling, release_old = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        restarted, release_new = asyncio.Event(), asyncio.Event()
+
+        async def history(handle, since):
+            if not checking.is_set():
+                checking.set()
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    cancelling.set()
+                    await release_old.wait()
+                    raise
+            restarted.set()
+            await release_new.wait()
+            return []
+
+        cog.api.history.side_effect = history
+        old = cog._transitions[m.id][1]
+        clock[0] = m.next_at - 5
+        await asyncio.wait_for(checking.wait(), 1)
+        await harness.invoke(bot, thread, ';blitz duel skip_break')
+        await asyncio.wait_for(cancelling.wait(), 1)
+        await asyncio.wait_for(restarted.wait(), 1)
+        current = cog._transitions[m.id][1]
+        release_old.set()
+        await asyncio.gather(old, return_exceptions=True)
+        assert not cog.service.due(cog.store.get(m.id), clock[0])
+        assert len(cog.store.get(m.id).tiles) == 1
+        clock[0] += 2
+        release_new.set()
+        await asyncio.wait_for(current, 1)
+        saved = cog.store.get(m.id)
+        assert saved.tiles[1].available_at == clock[0] and saved.ends_at == m.ends_at + 2
+        assert saved.tiles[1].problem.url in text(board.view)
+        assert sum('[Problem B]' in line for *_, line in cog.store.pending_feed()) == 1
+        assert not cog._transitions and not cog.service.checking_breaks

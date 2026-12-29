@@ -4,7 +4,7 @@ from collections import defaultdict
 
 import discord
 
-from tle.blitz.accounts import server_database
+from tle.blitz.accounts import is_moderator, server_database
 from tle.blitz.model import BlitzError
 from tle.util._cf_api_types import DEFAULT_RATING
 
@@ -105,7 +105,7 @@ def stats_card(store, gid, member):
     return card
 
 
-def help_card():
+def help_card(*, staff=False):
     card = discord.Embed(title='Blitz', color=rules.ACCENT, description=(
         '**Play**\n'
         '`;blitz duel @player` Rated or `+unrated`\n'
@@ -120,6 +120,8 @@ def help_card():
         '`;blitz accept` `;blitz decline` `;blitz withdraw`\n\n'
         '**In a match**\n'
         '`;blitz board` `;blitz skip` `;blitz resign` `;blitz rules`'))
+    if staff:
+        card.add_field(name='Moderators', value='`;blitz mod help` Duel thread controls')
     card.set_footer(text='The default division uses both players’ average CF rating.')
     return card
 
@@ -132,5 +134,5 @@ async def rich_help(ctx, command):
             '`;blitz practice div2 +custom`  Edit duration, breaks, ratings and points'))
         card.set_footer(text='Defaults to 40 minutes with no breaks. Skips are final. Practice is unrated.')
     else:
-        card = help_card()
+        card = help_card(staff=is_moderator(ctx.author))
     await command.cog.private_reply(ctx, embed=card)

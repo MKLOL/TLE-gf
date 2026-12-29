@@ -56,7 +56,7 @@ async def run(cog, saved, key):
                 match = cog.store.get(saved.id)
                 if not match or transition(match) != key or match.last_error:
                     return
-                service.checking_breaks.add(saved.id)
+                service.checking_breaks[saved.id] = asyncio.current_task()
             try:
                 submissions = await asyncio.wait_for(service.submissions(match), timeout=30)
                 await wait_until(deadline)
@@ -69,7 +69,10 @@ async def run(cog, saved, key):
                         return
                     cog.store.save(match)
             finally:
-                service.checking_breaks.discard(saved.id)
+                # A moderator may have started a new check before the old
+                # request finished cancelling. Only release our own check.
+                if service.checking_breaks.get(saved.id) is asyncio.current_task():
+                    service.checking_breaks.pop(saved.id)
         await cog.publish_pending(match)
     except (BlitzError, asyncio.TimeoutError):
         # No partial history is committed. The regular poller does the full

@@ -15,7 +15,7 @@ class Service:
         self.store, self.api = store, api
         self.accounts = Accounts()
         self._locks = {}
-        self.checking_breaks = set()
+        self.checking_breaks = {}
 
     def lock(self, guild_id, channel_id):
         return self._locks.setdefault((guild_id, channel_id), asyncio.Lock())
