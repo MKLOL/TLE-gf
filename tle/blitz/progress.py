@@ -22,7 +22,7 @@ def status(verdict, passed):
     if passed is None or passed < 0:
         return 'Running'
     # Codeforces reports the *completed* count, not the current test ID.
-    return f'Running · test {passed + 1} (est.)'
+    return f'Running on test {passed + 1}'
 
 
 def pending_lines(match):

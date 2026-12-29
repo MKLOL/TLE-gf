@@ -56,7 +56,7 @@ async def test_same_message_tracks_progress_through_restart(monkeypatch, tmp_pat
         assert channel.send.await_args.kwargs['allowed_mentions'].to_dict() == {'parse': []}
         attempt.update(verdict='TESTING', passedTestCount=4)
         await poll(monkeypatch, cog, 1012, [attempt])
-        assert 'Running · test 5 (est.)' in notification.edit.await_args.kwargs['content']
+        assert '**Running on test 5**' in notification.edit.await_args.kwargs['content']
         await poll(monkeypatch, cog, 1017, [attempt])
         await poll(monkeypatch, cog, 1022, [])
         assert notification.edit.await_count == 1 and not cog.store.pending_feed()
@@ -170,7 +170,7 @@ async def test_simulated_test_progress_stays_private(monkeypatch, tmp_path):
         await harness.invoke(bot, channel, ';blitz debug pending red')
         await harness.invoke(bot, channel, ';blitz debug test 5')
         panel = (await slash(bot, channel, 'debug board'))['view']
-        assert 'Running · test 5 (est.)' in text(panel)
+        assert 'Running on test 5' in text(panel)
         result = await slash(bot, channel, 'debug resolve', verdict='wa')
         assert 'WA on test 5' in text(result['view'])
         assert not cog.store.pending_feed() and not cog.store.live()
