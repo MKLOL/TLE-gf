@@ -78,16 +78,22 @@ def records(store, gid, uid):
           AND ? IN (json_extract(payload,'$.teams.blue.players[0].user_id'),
                     json_extract(payload,'$.teams.red.players[0].user_id'))
     """, (gid, uid))
-    stats = defaultdict(lambda: [0, 0, 0])
+    # Played, won, total solve time, timed wins. Awards have no AC timestamp.
+    stats = defaultdict(lambda: [0, 0, 0, 0])
     for blue, tiles, events in rows:
         side = 'blue' if blue == uid else 'red'
         solves = json.loads(events)
         for i, tile in enumerate(json.loads(tiles)):
+            event = solves[i] if i < len(solves) else {}
+            if event.get('action') == 'void':
+                continue
             row = stats[rules.LETTERS[i]]
             row[0] += 1
-            if i < len(solves) and solves[i]['team'] == side:
+            if event.get('team') == side:
                 row[1] += 1
-                row[2] += solves[i].get('solve_seconds', max(0, solves[i]['time'] - tile['available_at']))
+                if event.get('action') != 'award':
+                    row[2] += event.get('solve_seconds', max(0, event['time'] - tile['available_at']))
+                    row[3] += 1
     return stats
 
 
@@ -97,11 +103,11 @@ def stats_card(store, gid, member):
     card = tables.TableEmbed(title=f'{member.display_name} (Blitz Elo {rating["rating"]})', color=rules.ACCENT)
     record = f'{rating["wins"]}W   {rating["draws"]}D   {rating["losses"]}L'
     if not stats:
-        card.description = record + '\nNo rated Blitz duels yet.'
+        card.description = record + ('\nNo scored problems yet.' if rating['games'] else '\nNo rated Blitz duels yet.')
         return card
     card.description = record
     card.attach(tables.stats(stats))
-    card.set_footer(text='Avg. AC measures time from problem opening to a win (mm:ss).')
+    card.set_footer(text='Avg. AC measures time from opening to the winning submission (mm:ss). Manual awards are excluded.')
     return card
 
 

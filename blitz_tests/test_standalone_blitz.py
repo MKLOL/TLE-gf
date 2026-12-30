@@ -154,8 +154,8 @@ async def test_duel_to_settlement_and_stats(monkeypatch, tmp_path):
         assert cog.store.rating(1, 3, 'blitz')['rating'] == 1530
         assert cog.store.rating(1, 3, 'solo')['games'] == 0
         assert cog.store.rating(1, OTHER, 'blitz')['rating'] == 1470
-        assert duels.records(cog.store, 1, 3)['C'] == [1, 1, 7]
-        assert duels.records(cog.store, 1, OTHER)['C'] == [1, 0, 0]
+        assert duels.records(cog.store, 1, 3)['C'] == [1, 1, 7, 1]
+        assert duels.records(cog.store, 1, OTHER)['C'] == [1, 0, 0, 0]
         assert duels.records(cog.store, 2, 3) == {}
         await harness.invoke(bot, channel, ';blitz stats')
         result = channel.sent[-1][1]

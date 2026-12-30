@@ -83,7 +83,7 @@ def test_recover_rating_once_without_writing_to_user_db(tmp_path, server):
         assert store.rating(1, 3) == dict(rating=1530, games=1, wins=1, draws=0, losses=0)
         assert store.rating(1, 4)['rating'] == 1470
         assert store.rating(2, 3)['games'] == 0
-        assert duels.records(store, 1, 3)['G'] == [1, 1, 10]
+        assert duels.records(store, 1, 3)['G'] == [1, 1, 10, 1]
         assert not duels.records(store, 2, 3)
         assert server.conn.total_changes == changes
 

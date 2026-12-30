@@ -224,7 +224,10 @@ def details(match, *, simulated=False):
         if tile.owner:
             event = match.events[i]
             winner = '' if solo else f'{DOT[tile.owner]} {clean(match.teams[tile.owner].shown[:32])}  '
-            who = f'{winner}{point_label(event["points"])}  {clock(match, event["time"])}'
+            when = 'Moderator award' if event.get('action') == 'award' else clock(match, event['time'])
+            who = f'{winner}{point_label(event["points"])}  {when}'
+        elif i < len(match.events) and match.events[i].get('action') == 'void':
+            who = 'Voided by a moderator'
         elif i < len(match.events) and match.events[i].get('action') == 'skip':
             who = 'Skipped'
         elif timing.paused(match):
@@ -236,7 +239,7 @@ def details(match, *, simulated=False):
         else:
             who = 'Unsolved'
         marks = ' '.join((f'`{mark}`' if solo else f'{DOT[player.side]} `{mark}`') for player in board.players
-                         if (mark := board.mark(player, i)) and mark != 'skip')
+                         if (mark := board.mark(player, i)) and mark not in ('skip', 'void', 'mod'))
         suffix = f'  {marks}' if marks and (tile.blitz_wrong or not tile.owner) else ''
         rows.append(f'**{LETTERS[i]}**  {link} ({p.rating})   {who}{suffix}')
     heading = 'Problems and solve times (mm:ss)' if solo else 'First solves and elapsed time (mm:ss)'
@@ -285,6 +288,8 @@ def score_feed(match, verdicts=()):
         lines.append(Attempt(sid, '-# ' + text))
     for index in range(match.feed_events, len(match.events)):
         event = match.events[index]
+        if event.get('action') in ('award', 'void'):
+            continue  # A moderator ruling has its own thread notice, never an AC.
         if event.get('action') == 'skip':
             lines.append(attempt_line(match, index, 'blue', event['time'], 'Skipped'))
         else:
@@ -325,7 +330,8 @@ def stage(match, *, frame=None, active=None):
         if match.finished_at and match.starts_at:
             solved = sum(t.owner is not None for t in match.tiles)
             prefix = '' if match.finish_reason in ('all-solved', 'lineup-complete') else reason + '. '
-            reason = f'{prefix}{solved} of {len(match.blitz["points"])} solved in {clock(match, match.finished_at)}.'
+            verb = 'scored' if any(e.get('action') == 'award' for e in match.events) else 'solved'
+            reason = f'{prefix}{solved} of {len(match.blitz["points"])} {verb} in {clock(match, match.finished_at)}.'
         return f'**{result(match)}**\n-# {reason}' + (f'\n-# Blitz Elo  {rating}' if rating else '')
     if timing.delivering(match):
         return '**Updating the board…**\n-# Clock paused'
@@ -347,6 +353,8 @@ def stage(match, *, frame=None, active=None):
         if not match.demo and match.next_at <= time.time():
             return '**Opening the next problem…**'
         e = match.events[-1]
+        if e.get('action') == 'void':
+            return f'**Problem {e["square"]} voided**\nProblem {LETTERS[index]} opens {eta}'
         action = 'Solved' if match.context.get('kind') == 'practice' else f'{clean(match.teams[e["team"]].shown)} won'
         return (f'**{action} {e["square"]} for {point_label(e["points"])}**\n'
                 f'Problem {LETTERS[index]} opens {eta}')

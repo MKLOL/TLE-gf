@@ -7,7 +7,7 @@ import discord
 from tle.blitz.accounts import is_moderator
 from tle.blitz.model import BlitzError
 
-from . import display, judge, rules, timing
+from . import display, judge, rules, rulings, timing
 
 
 def change_clock(match, action, *, staff):
@@ -60,7 +60,7 @@ def apply_control(match, action):
     raise BlitzError('Unknown control. Use `;blitz mod help`.')
 
 
-async def moderate(cog, ctx, action):
+async def moderate(cog, ctx, action, problem='', player=''):
     guild, channel = ctx.guild.id, ctx.channel
     parent_id = getattr(channel, 'parent_id', None)
     if not parent_id:
@@ -71,8 +71,18 @@ async def moderate(cog, ctx, action):
         match = cog.store.latest(guild, channel.id)
         if not display.duel_users(match) or match.context.get('board_channel') != parent_id:
             raise BlitzError('Run this command in the active Blitz duel thread.')
-        note = apply_control(match, action)
-        cog.store.save(match, feed=[note])
+        if action in rulings.CONTROLS:
+            if match.state != 'active':
+                raise BlitzError('This duel is not active.')
+            check_clock(match)
+            note = rulings.rule(match, action, problem, player, ctx.author.id, time.time())
+            cog.store.save(match, feed=[note, *display.score_feed(match)])
+        else:
+            note = apply_control(match, action)
+            cog.store.save(match, feed=[note])
+    if match.state == 'finished':
+        async with cog.competitions.lock(guild):
+            cog.competitions.settle(cog.store.get(match.id))
     await cog.publish_pending(match)
     if ctx.interaction:
         await ctx.send(note, ephemeral=True)

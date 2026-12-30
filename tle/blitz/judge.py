@@ -64,7 +64,7 @@ def reveal(match, at):
 def scores(match):
     totals = dict.fromkeys(match.teams, 0)
     for event in match.events:
-        if event.get('action') != 'skip':
+        if event['team'] is not None:
             totals[event['team']] += event['points']
     return totals
 
@@ -118,14 +118,20 @@ def waiting(match):
             and not timing.paused(match) and len(match.events) == len(match.tiles))
 
 
-def start_break(match, stamp, now):
-    """Score at submission time and start the full break when the bot confirms the AC."""
+def advance(match, stamp, now, *, checked):
+    """Close a scored or voided problem, preserving the configured break."""
+    if len(match.events) == len(match.blitz['ratings']):
+        solved = all(event['team'] is not None for event in match.events)
+        complete(match, stamp, 'all-solved' if solved else 'lineup-complete')
+        return
     confirmed = math.ceil(now)
     # Restore the clock even when the break will use up the remaining time.
     timing.credit_wait(match, stamp, confirmed)
     match.next_at = confirmed + match.blitz['pause']
     match.state = 'active'
-    if not match.blitz['pause']:
+    # Staff rulings have no fresh submission history. Even with no break,
+    # let the normal opening task check the pool before revealing a problem.
+    if checked and not match.blitz['pause']:
         reveal(match, confirmed)
 
 
@@ -211,11 +217,7 @@ def apply(match, submissions, now, grace, observed_before, *, verdicts=None):
                                      submission_id=s['id'], action='score'))
             if match.context.get('pauses'):
                 match.events[-1]['solve_seconds'] = timing.elapsed(match, tile.available_at, stamp)
-            if len(match.events) == len(match.blitz['ratings']):
-                reason = 'lineup-complete' if any(e.get('action') == 'skip' for e in match.events) else 'all-solved'
-                complete(match, stamp, reason)
-            else:
-                start_break(match, stamp, now)
+            advance(match, stamp, now, checked=True)
             break
         attempts_changed = wrong != tile.blitz_wrong
         tile.blitz_wrong = dict(wrong)

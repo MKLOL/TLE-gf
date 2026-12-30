@@ -8,7 +8,7 @@ from discord import app_commands
 from discord.ext import commands
 from discord.ext.commands.view import StringView
 
-from tle.blitz import display, duels, judge, rules, tables
+from tle.blitz import display, duels, judge, rules, rulings, tables
 from tle.blitz.accounts import is_moderator
 from tle.blitz.board import BlitzBoard, skip_problem
 from tle.blitz.competition_views import (
@@ -28,10 +28,11 @@ from tle.cogs._duel_helpers import duel_rating_graph
 from tle.util.plot_safety import plot_request
 
 DUEL_CONTROLS = {
-    'skip_break': 'Open the next problem early',
-    'pause': 'Pause the duel immediately',
-    'resume': 'Resume a paused duel',
-    'reroll': 'Replace the open problem at the same rating',
+    'skip_break': ('', 'Open the next problem early'),
+    'pause': ('', 'Pause the duel immediately'),
+    'resume': ('', 'Resume a paused duel'),
+    'reroll': ('', 'Replace the open problem and refund its time'),
+    **rulings.CONTROLS,
 }
 
 
@@ -181,15 +182,20 @@ class StandaloneMixin:
 
     @blitz.command(name='mod', ignore_extra=False, description='Manage a live Blitz duel in its thread. Moderators only.')
     @app_commands.choices(action=[app_commands.Choice(name=name, value=name) for name in DUEL_CONTROLS])
-    async def blitz_mod(self, ctx, action: str = 'help'):
+    @app_commands.describe(problem='Current or earlier problem letter', player='Award to a handle, blue or red')
+    async def blitz_mod(self, ctx, action: str = 'help', problem: str = '', player: str = ''):
         if not is_moderator(ctx.author):
             raise BlitzError('Only an Admin or Moderator can use these controls in the duel thread.')
-        if action.casefold() == 'help':
-            lines = [f'`;blitz duel {name}` {detail}' for name, detail in DUEL_CONTROLS.items()]
+        action = action.casefold()
+        if action not in rulings.CONTROLS and (problem or player):
+            raise commands.TooManyArguments('This action takes no problem or player.')
+        if action == 'help':
+            lines = [f'`;blitz duel {name}{(" " + args) if args else ""}` {detail}'
+                     for name, (args, detail) in DUEL_CONTROLS.items()]
             card = discord.Embed(title='Blitz moderation', description='\n'.join(lines), color=rules.ACCENT)
-            card.set_footer(text='Use these controls in the duel thread. They apply without a player vote.')
+            card.set_footer(text='Use in a live duel thread. Ruling on the current problem ends it immediately.')
             return await self.private_reply(ctx, embed=card)
-        await moderate(self, ctx, action.casefold())
+        await moderate(self, ctx, action, problem, player)
 
     @blitz_command(blitz, name='custom', aliases=['+custom'], description='Set duration, breaks, ratings and points for an unrated duel.')
     @division_choices(rules.DIVISIONS)

@@ -10,7 +10,7 @@ import discord
 from discord.ext import commands, tasks
 
 from tle import constants
-from tle.blitz import timing, transitions
+from tle.blitz import rulings, timing, transitions
 from tle.blitz.board import BlitzBoard
 from tle.blitz.codeforces import CodeforcesClient
 from tle.blitz.competition_runtime import CompetitionRuntime
@@ -289,6 +289,9 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
                         table = Board.for_solve(match, progress[0], ranks=board_ranks(self, match))
                     message_id = await deliver_progress(channel, text, nonce, progress, mentions, table=table)
                 elif duel_users(match) and match.state == 'finished' and text == final_line(match):
+                    table = Board.snapshot(match, False, ranks=board_ranks(self, match))
+                    await deliver(channel.send, table=table, content=text, nonce=nonce)
+                elif text.startswith(rulings.PREFIX) and duel_users(match) and match.state == 'active':
                     table = Board.snapshot(match, False, ranks=board_ranks(self, match))
                     await deliver(channel.send, table=table, content=text, nonce=nonce)
                 else:

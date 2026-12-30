@@ -74,7 +74,8 @@ class Board:
         ranks = ranks or {}
         players = tuple(Standing(k, ' '.join(match.teams[k].shown.split())[:80], totals[k], attempts(k), ranks.get(k))
                         for k in order)
-        solves = tuple((e['team'], clock(match, e['time']).strip('`')) for e in match.events)
+        solves = tuple((e['team'], e['action'] if e.get('action') in ('award', 'void')
+                        else clock(match, e['time']).strip('`')) for e in match.events)
         active = len(solves) if playing and judge.current(match) else None
         return cls(players, tuple(match.blitz['points']), solves, active)
 
@@ -85,8 +86,10 @@ class Board:
         if i >= len(player.wrong):
             return ''
         if i < len(self.solves) and self.solves[i][0] is None:
-            return 'skip'
+            return 'void' if self.solves[i][1] == 'void' else 'skip'
         solved = i < len(self.solves) and self.solves[i][0] == player.side
+        if solved and self.solves[i][1] == 'award':
+            return 'mod'
         wrong = player.wrong[i]
         if wrong is None:
             return 'AC' if solved else ''  # Old games didn't record unsuccessful attempts.
@@ -211,8 +214,11 @@ def render(board):
             for row, player in enumerate(board.players):
                 y = top + 61 + 39*row
                 mark = board.mark(player, i)
-                if mark == 'skip':
-                    label(center, y, 'skip', '#A9AFBB', 11, limit=w-3)
+                if mark in ('skip', 'void'):
+                    label(center, y, mark, '#A9AFBB', 11, limit=w-3)
+                elif mark == 'mod':
+                    fill(x, y-19, w, 39, SOLVED_BG)
+                    label(center, y, mark, SOLVED, 11, True, limit=w-3)
                 elif mark.startswith('-'):
                     fill(x, y-19, w, 39, ATTEMPT_BG)
                     label(center, y, mark, UNSOLVED_ATTEMPTS, 13, True, limit=w-3)

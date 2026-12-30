@@ -108,7 +108,7 @@ def test_lineup_and_divisions_use_bold_digits(monkeypatch):
 
 
 def test_stats_snapshot_and_clock():
-    records = {'C': (7, 0, 0), 'B': (1, 1, 7200), 'A': (24, 17, 663)}
+    records = {'C': (7, 0, 0, 0), 'B': (1, 1, 7200, 1), 'A': (24, 17, 624, 16)}
     stats = tables.stats(records)
     records.clear()
     assert stats.rows == (('A', '17/24', '70.8%', '00:39'),
@@ -122,7 +122,7 @@ def test_stats_snapshot_and_clock():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('table', [tables.stats({'A': (4, 1, 38)}), tables.divisions(),
+@pytest.mark.parametrize('table', [tables.stats({'A': (4, 1, 38, 1)}), tables.divisions(),
     tables.lineup(rules.schedule([800])), tables.lineup(rules.schedule([3500] * 12, [99] * 12))])
 async def test_embed_uses_one_inline_png_and_no_alt_badge(table):
     card = tables.TableEmbed(title='Blitz', description='Summary').attach(table)

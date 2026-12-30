@@ -80,7 +80,7 @@ async def test_pause_survives_restart_and_ignores_paused_submissions(monkeypatch
         assert saved.tiles[0].owner == 'blue' and not saved.tiles[0].blitz_wrong
         assert clock(saved, 4052) == '`00:07`' and saved.events[0]['solve_seconds'] == 7
         cog.competitions.resign(saved, OTHER)
-        assert duels.records(cog.store, 1, 3)['A'] == [1, 1, 7]
+        assert duels.records(cog.store, 1, 3)['A'] == [1, 1, 7, 1]
         assert 'Pause' not in buttons(BlitzBoard(cog, saved))
 
 

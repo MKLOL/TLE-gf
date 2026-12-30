@@ -113,10 +113,10 @@ class Table:
 
 def stats(records):
     rows = []
-    for letter, (played, won, seconds) in sorted(records.items()):
+    for letter, (played, won, seconds, timed) in sorted(records.items()):
         average = '—'
-        if won:
-            minutes, remainder = divmod(round(seconds / won), 60)
+        if timed:
+            minutes, remainder = divmod(round(seconds / timed), 60)
             average = f'{minutes:02}:{remainder:02}'
         rows.append((letter, f'{won}/{played}', f'{won/played:.1%}', average))
     return Table('stats.png', ('Problem', 'Won / Played', 'Win rate', 'Avg. AC'),
