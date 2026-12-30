@@ -244,12 +244,12 @@ async def test_custom_practice_clock_breaks_and_saved_settings(monkeypatch, tmp_
         monkeypatch.setattr('time.time', lambda: 1029)
         await BlitzBoard(cog, m).act(click(), 'pass-1')
         m = cog.store.get(m.id)
-        assert judge.current(m).available_at == 1029 and m.ends_at == 1725
+        assert judge.current(m).available_at == 1029 and m.ends_at == 1727
         monkeypatch.setattr('time.time', lambda: 1730)
         await cog.service.tick()
         await cog.competition_runtime.tick()
         done = cog.store.get(m.id)
-        assert done.finish_reason == 'time' and done.finished_at == 1725
+        assert done.finish_reason == 'time' and done.finished_at == 1727
         assert not done.context['result']['rated']
 
         saved = (await slash(bot, channel, 'practice', custom=True))['view']

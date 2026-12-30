@@ -158,7 +158,7 @@ class DuelVote(discord.ui.View):
     def prompt(self, uid):
         if self.action == 'skip':
             request = f'skip **{self.letter}**. Agree to replace it?'
-            detail = 'Same rating and points.'
+            detail = 'Same rating and points. Time spent on this problem is refunded.'
         else:
             request = f'**{self.action}** the duel. Do you agree?'
             detail = 'The clock keeps running.' if self.action == 'pause' else 'The clock stays paused.'

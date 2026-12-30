@@ -151,7 +151,7 @@ async def test_retry_after_reroll_does_not_leak_problem_in_feed(monkeypatch, tmp
         await cog.publish_feed()
         replacement = cog.store.get(m.id)
         assert replacement.tiles[-1].available_at == 1050
-        assert replacement.ends_at == m.ends_at + 20
+        assert replacement.ends_at - 1050 == m.ends_at - m.starts_at
         assert replacement.tiles[-1].problem.url in thread.send.await_args.args[0]
         assert not cog.store.pending_feed()
 

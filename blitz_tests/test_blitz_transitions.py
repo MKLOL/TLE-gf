@@ -129,7 +129,7 @@ async def test_agreed_skip_does_not_wait_for_another_judge_tick(monkeypatch, tmp
         monkeypatch.setattr('time.time', lambda: 1033)
         await asyncio.wait_for(cog._transitions[m.id][1], 1)
         saved = cog.store.get(m.id)
-        assert saved.tiles[0].problem != m.tiles[0].problem and saved.ends_at == m.ends_at + 3
+        assert saved.tiles[0].problem != m.tiles[0].problem and saved.ends_at == m.ends_at + 18
         assert saved.tiles[0].problem.url in text(board.view)
         assert not cog._transitions and not saved.context.get('reroll')
 

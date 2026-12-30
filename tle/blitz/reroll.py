@@ -75,8 +75,12 @@ async def finish_reroll(service, match):
         elif problem := spare(match, submissions):
             match.reserve.remove(problem)
             match.context.setdefault('replaced', []).append(tile.problem.name)
+            # Only a successful replacement refunds play. The search and any
+            # earlier pauses in this slot have already been credited.
+            timing.credit_wait(match, tile.available_at, opened)
             match.tiles[index] = Tile(problem, available_at=opened, blitz_wrong={})
-            lines.append(f'New **[{letter}](<{problem.url}>)** · {problem.rating} rating. Clock resumed.')
+            lines.append(f'New **[{letter}](<{problem.url}>)** · {problem.rating} rating. '
+                         f'Clock reset to the start of {letter}.')
         else:
             lines.append(f'No other fresh problem at this rating. Keep playing **{letter}**.')
     service.store.save(match, feed=lines)

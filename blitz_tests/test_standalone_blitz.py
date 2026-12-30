@@ -237,7 +237,7 @@ async def test_solo_play_skip_recovery_and_score(monkeypatch, tmp_path):
             await view.act(click(), 'pass-0')
         m = cog.store.get(game.id)
         assert len(m.tiles) == 2 and m.tiles[1].available_at == 1010
-        assert m.ends_at == game.ends_at and judge.scores(m) == {'blue': 0}
+        assert m.ends_at == game.ends_at + 10 and judge.scores(m) == {'blue': 0}
         details = str(display.details(m).to_dict())
         assert 'Skipped' in details and '`skip`' not in details and '🔵' not in details
         assert 'skip' in BlitzBoard(cog, m).standings.text()

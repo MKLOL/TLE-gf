@@ -93,6 +93,7 @@ def skip(match, user_id, index, now):
     if now >= match.ends_at:
         raise BlitzError('Time is up. Waiting for the final verdicts.')
     match.context.pop('queued_attempts', None)
+    timing.credit_wait(match, tile.available_at, math.ceil(now))
     match.events.append(dict(square=LETTERS[index], team=None, points=0, time=now,
                              problem=tile.problem.key, rating=tile.problem.rating, action='skip'))
     if len(match.events) == len(match.blitz['ratings']):

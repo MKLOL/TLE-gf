@@ -180,9 +180,9 @@ async def test_approved_reroll_resumes_same_slot_and_ignores_old_submissions(mon
         replacement = new.tiles[0]
         assert replacement.problem not in (old, other) and replacement.problem.rating == old.rating
         assert not new.events and len(new.tiles) == 1 and new.blitz == m.blitz
-        assert new.ends_at == m.ends_at + 9 and replacement.available_at == 1059
+        assert new.ends_at == m.ends_at + 44 and replacement.available_at == 1059
         assert not replacement.blitz_wrong and not timing.paused(new)
-        assert clock(new, 1059) == '`00:35`'
+        assert clock(new, 1059) == '`00:00`'
         assert replacement.problem.url in text(board.view) and old.url not in text(board.view)
         wrong, update = [line for *_, line in cog.store.pending_feed()]
         assert old.url in wrong and replacement.problem.url in update
@@ -194,7 +194,7 @@ async def test_approved_reroll_resumes_same_slot_and_ignores_old_submissions(mon
         scored = cog.store.get(m.id)
         assert len(scored.events) == 1 and scored.events[0]['team'] == 'red'
         assert scored.events[0]['solve_seconds'] == 3 and scored.events[0]['points'] == 2
-        assert clock(scored, 1062) == '`00:38`'
+        assert clock(scored, 1062) == '`00:03`'
         assert 'Skip' not in buttons(board.view) and 'Resign' in buttons(board.view)
 
 
@@ -217,6 +217,32 @@ async def test_skip_explains_a_pause_break_or_finished_duel(monkeypatch, tmp_pat
         with pytest.raises(commands.CommandInvokeError, match='duel has ended'):
             await harness.invoke(bot, here, ';blitz skip')
         assert not cog.duel_votes and not thread.messages
+
+
+async def test_repeated_replacements_refund_only_current_slot_even_after_pause(monkeypatch, tmp_path):
+    from tle.blitz import duel_controls, reroll
+
+    bot, cog, channel, people = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        m, _, _ = await duel(bot, cog, channel, people, monkeypatch)
+        judge.apply(m, [submit(m, 'Alice', 1020, 1)], 1030, 0, 1030)
+        assert judge.open_after_break(m, 1090)
+        left = m.ends_at - 1090
+        timing.pause(m, 1100)
+        timing.resume(m, 1120)
+        for request, opened in ((1130, 1135), (1150, 1156)):
+            old = judge.current(m).problem
+            monkeypatch.setattr('time.time', lambda: request)
+            duel_controls.begin_reroll(m)
+            cog.store.save(m)
+            monkeypatch.setattr('time.time', lambda: opened)
+            assert await reroll.finish_reroll(cog.service, cog.store.get(m.id))
+            m = cog.store.get(m.id)
+            assert judge.current(m).problem != old
+            assert m.ends_at - opened == left
+            assert clock(m, opened) == '`01:05`'  # A and its break stay charged.
+            assert clock(m, m.events[0]['time']) == '`00:05`'
+            assert timing.excluded(m, opened - 1) and not timing.excluded(m, opened)
 
 
 @pytest.mark.parametrize('case', ['ac', 'pending', 'same-rating', 'api', 'timeout', 'disconnect'])

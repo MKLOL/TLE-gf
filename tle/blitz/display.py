@@ -100,7 +100,7 @@ def rules(match=None):
             timing = (f'The next problem opens {pause}s after the bot confirms a solve. Breaks count toward the time limit. '
                       if pause else 'The next problem opens immediately after a solve. ')
         embed.add_field(name='Solve or skip', inline=False,
-            value=timing + 'Skips are immediate and final. They score zero and discard pending submissions.')
+            value=timing + 'Skips are final. They refund time spent on the problem, score zero and discard pending submissions.')
         return embed
     embed = tables.TableEmbed(title='Blitz rules', color=ACCENT,
         description='Race on the same problem. Submit on Codeforces with your linked handle.')
@@ -126,7 +126,7 @@ def rules(match=None):
                 'Both players must agree. Moderators can act immediately and only staff can lift a moderator pause.'))
             embed.add_field(name='Skip', inline=False, value=(
                 'Both players must agree in the thread. The clock pauses while the bot finds a new problem '
-                'of the same rating. Its letter and points stay the same.'))
+                'of the same rating. A replacement restores the time left when that problem opened.'))
         if not match.demo and match.context.get('board_channel') and match.feed_on:
             embed.add_field(name='Match thread', value=(
                 f'Follow verdicts, test numbers and solves in <#{match.channel_id}>.'), inline=False)
