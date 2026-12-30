@@ -10,12 +10,38 @@ import pytest
 from blitz_tests.helpers import OTHER, click, text
 from blitz_tests.test_blitz import submit
 from blitz_tests.test_blitz_controls import buttons, duel, reply
+from blitz_tests.test_blitz_preplay_timeout import scheduled
 from blitz_tests.test_standalone_blitz import prepare
 from tle.blitz import display, judge, timing
 from tle.blitz.model import BlitzError
 from tle.blitz.store import BlitzStore
 
 pytestmark = pytest.mark.asyncio
+
+
+async def test_first_problem_pings_both_players_once_after_board_is_visible(monkeypatch, tmp_path):
+    bot, cog, _, _ = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        game, board = await scheduled(cog)
+        thread = bot.get_channel(game.channel_id)
+        await cog.service.tick(on_blitz_update=cog.publish_pending)
+        assert not cog.store.pending_feed() and not thread.messages
+        monkeypatch.setattr('time.time', lambda: 1015)
+        await cog.service.tick()
+        opening = cog.store.get(game.id)
+        url = opening.tiles[0].problem.url
+        assert timing.delivering(opening) and url not in text(board.view)
+        await cog.publish_feed()
+        assert not thread.messages
+        await cog.publish_pending()
+        assert url in text(board.view)
+        await cog.publish_feed()
+        await cog.restore_boards()
+        await cog.publish_feed()
+        notice, = thread.messages
+        assert notice.content == f'**[Problem A](<{url}>)** is open.  <@3> <@{OTHER}>'
+        assert notice.allowed_mentions.to_dict() == {'users': [3, OTHER], 'parse': []}
+        assert not cog.store.pending_feed()
 
 
 async def test_feed_nonce_is_short_unique_and_stable_on_retry(monkeypatch, tmp_path):
@@ -51,7 +77,8 @@ async def test_failed_reveal_survives_restart_and_charges_no_hidden_time(monkeyp
         assert 'Problem B opens' in text(board.view)
         await cog.publish_feed()
         thread.send.assert_awaited_once()
-        assert '**AC**' in thread.send.await_args.args[0]
+        assert '**AC**' in thread.send.await_args.kwargs['content']
+        assert thread.send.await_args.kwargs['file'].filename == 'standings.png'
         thread.send.reset_mock()
         timer = cog._transitions[m.id][1]
         timer.cancel()
@@ -216,7 +243,8 @@ async def test_opening_follows_ac_and_retry_skips_closed_problem(monkeypatch, tm
         thread.send = AsyncMock(side_effect=[None, TimeoutError()])
         await cog.publish_feed()
         solve, notice = thread.send.await_args_list
-        assert '**AC**' in solve.args[0] and url in notice.args[0]
+        assert '**AC**' in solve.kwargs['content'] and url in notice.args[0]
+        assert solve.kwargs['file'].filename == 'standings.png'
         assert solve.kwargs['allowed_mentions'].to_dict() == notice.kwargs['allowed_mentions'].to_dict()
         assert len(cog.store.pending_feed()) == 1
         cog.competitions.resign(opened, 3)

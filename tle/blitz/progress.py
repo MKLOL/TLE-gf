@@ -79,7 +79,9 @@ class ProgressStore:
         for line in lines:
             if not isinstance(line, Attempt):
                 enqueue(line)
-            elif line.sid in active:
+            elif line.sid in active or line.notification:
+                # Keep the winning submission ID for the standings even if
+                # the first poll already returned AC.
                 update(line.sid, line.text, terminal=True, notification=line.notification)
             else:
                 enqueue(line.text)
@@ -106,7 +108,9 @@ class ProgressStore:
             db.execute('DELETE FROM blitz_feed_outbox WHERE id=?', (row,))
 
 
-async def deliver_progress(channel, text, nonce, progress, mentions):
+async def deliver_progress(channel, text, nonce, progress, mentions, *, table=None):
+    from .standings import deliver
+
     _, message_id, terminal, notification = progress
     silent = discord.AllowedMentions.none()
     if message_id:
@@ -116,9 +120,13 @@ async def deliver_progress(channel, text, nonce, progress, mentions):
         except discord.NotFound:
             message_id = None
         else:
-            if notification:
-                await channel.send(notification, nonce=nonce, allowed_mentions=mentions, suppress_embeds=True)
-            return message_id
+            if not notification:
+                return message_id
+            text = notification
+    if notification:
+        # Edits don't ping. Attach the standings to the one new solve message.
+        await deliver(channel.send, table=table, content=text, nonce=nonce, allowed_mentions=mentions)
+        return message_id
     if terminal and text.endswith('**Closed · no score**'):
         return None
     message = await channel.send(text, nonce=nonce, allowed_mentions=mentions, suppress_embeds=True,

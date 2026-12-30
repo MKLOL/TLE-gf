@@ -49,9 +49,9 @@ class Channel:
     def __init__(self, bot, channel_id):
         self.bot, self.id, self.messages, self.archived = bot, channel_id, [], False
 
-    async def send(self, **kwargs):
+    async def send(self, content='', **kwargs):
         self.bot.message_id += 1
-        message = Message(self, self.bot.message_id, kwargs)
+        message = Message(self, self.bot.message_id, dict(kwargs, content=content))
         self.messages.append(message)
         if self.bot.crash_after_send:
             self.bot.crash_after_send = False

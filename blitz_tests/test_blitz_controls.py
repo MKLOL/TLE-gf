@@ -32,6 +32,7 @@ async def duel(bot, cog, channel, people, monkeypatch):
     await cog.service.tick(on_blitz_update=cog.publish_pending)
     monkeypatch.setattr('time.time', lambda: 1015)
     await cog.service.tick(on_blitz_update=cog.publish_pending)
+    await cog.publish_feed()
     game, = cog.store.live()
     return game, parent.messages[-1], run.bot.channels[game.channel_id]
 

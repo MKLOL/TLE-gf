@@ -10,7 +10,7 @@ from blitz_tests.helpers import OTHER, text
 from blitz_tests.test_blitz import game, submit
 from blitz_tests.test_blitz_debug import staff
 from blitz_tests.test_standalone_blitz import prepare, slash
-from tle.blitz import display, judge
+from tle.blitz import display, judge, standings
 from tle.blitz.store import BlitzStore
 
 pytestmark = pytest.mark.asyncio
@@ -100,9 +100,73 @@ async def test_pending_players_cannot_steal_solve_and_only_one_ping(monkeypatch,
         assert '**AC**' in blue.edit.await_args.kwargs['content']
         assert 'Closed · no score' in red.edit.await_args.kwargs['content']
         assert channel.send.await_count == 3
+        assert [call.kwargs['file'].filename for call in channel.send.await_args_list
+                if 'file' in call.kwargs] == ['standings.png']
+        assert '**A solved**' in channel.messages[-1].content
         assert channel.send.await_args.kwargs['allowed_mentions'].to_dict() == {'parse': [], 'users': [3, OTHER]}
         assert '<@3>' in channel.messages[-1].content and f'<@{OTHER}>' in channel.messages[-1].content
         assert not cog.store.pending_feed()
+
+
+async def test_delayed_solves_show_each_score_and_only_one_final_board(monkeypatch, tmp_path):
+    bot, cog, _, _ = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        channel = thread(monkeypatch, bot)
+        match = game(ratings=[800, 900, 1000], pause=0)
+        match.context['kind'] = 'challenge'
+        cog.store.create(match)
+        for i, who in enumerate(('Alice', 'Bob', 'Bob')):
+            match = cog.store.get(match.id)
+            at = 1010 + 10 * i
+            rows = [submit(match, who, at - 4, 10 + i)]
+            if i == 1:
+                rows.append(submit(match, 'Alice', at - 6, 20, 'WRONG_ANSWER'))
+            await poll(monkeypatch, cog, at, rows, publish=False)
+        cog.store.close()
+        cog.store = cog.service.store = cog.competitions.store = BlitzStore(tmp_path / 'blitz.db')
+        boards = []
+        render = standings.render
+
+        def capture(board):
+            boards.append(board)
+            return render(board)
+
+        monkeypatch.setattr(standings, 'render', capture)
+        await cog.publish_feed()
+        await cog.publish_feed()
+        a, wrong, b, c, result = channel.messages
+        assert all('**AC**' in msg.content and '<@3> <@4>' in msg.content for msg in (a, b, c))
+        assert '**WA**' in wrong.content and result.content == display.final_line(cog.store.get(match.id))
+        assert ['file' in call.kwargs for call in channel.send.await_args_list] == [True, False, True, False, True]
+        assert [[(p.name, p.points) for p in board.players] for board in boards] == [
+            [('Alice', 2), ('Bob', 0)], [('Bob', 3), ('Alice', 2)], [('Bob', 7), ('Alice', 2)]]
+        assert boards[0].mark(boards[0].players[0], 1) == ''
+        assert boards[1].mark(boards[1].players[1], 1) == '-1'
+        assert not cog.store.pending_feed()
+        assert not cog.store.connection.execute('SELECT * FROM blitz_live_verdicts').fetchall()
+
+
+async def test_deleted_progress_and_failed_render_keep_one_solve_with_text_board(monkeypatch, tmp_path):
+    bot, cog, _, _ = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        channel = thread(monkeypatch, bot)
+        match = game()
+        match.context['kind'] = 'challenge'
+        cog.store.create(match)
+        attempt = submit(match, 'Alice', 1003, 1, 'TESTING')
+        await poll(monkeypatch, cog, 1010, [attempt])
+        channel.messages[0].edit.side_effect = missing()
+
+        def unavailable(board):
+            raise OSError('Renderer unavailable')
+
+        monkeypatch.setattr(standings, 'render', unavailable)
+        attempt['verdict'] = 'OK'
+        await poll(monkeypatch, cog, 1016, [attempt])
+        _, solve = channel.messages
+        assert '**AC**' in solve.content and 'Name      =' in solve.content
+        assert channel.send.await_args.kwargs['allowed_mentions'].to_dict() == {'parse': [], 'users': [3, 4]}
+        assert 'file' not in channel.send.await_args.kwargs
 
 
 async def test_late_delivery_skips_stale_running_and_unrelated_submissions(monkeypatch, tmp_path):
@@ -123,6 +187,7 @@ async def test_late_delivery_skips_stale_running_and_unrelated_submissions(monke
         await poll(monkeypatch, cog, 1018, [first])
         message, = channel.messages
         assert '**AC**' in message.content and '<@' not in message.content
+        assert 'file' not in channel.send.await_args.kwargs
         assert not cog.store.pending_feed()
 
 

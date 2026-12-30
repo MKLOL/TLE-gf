@@ -37,7 +37,7 @@ def duel_users(match):
 
 def opening_line(match):
     users = duel_users(match)
-    if (not users or not match.feed_on or match.state != 'active' or not match.events
+    if (not users or not match.feed_on or match.state != 'active'
             or len(match.tiles) != len(match.events) + 1):
         return None
     letter = LETTERS[len(match.events)]

@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
@@ -47,6 +47,17 @@ class Board:
     solves: tuple
     active: int | None
     filename = 'standings.png'
+
+    @classmethod
+    def for_solve(cls, match, submission_id, *, ranks=None):
+        """Rebuild the standings at this solve, even if delivery was delayed."""
+        for count, event in enumerate(match.events, 1):
+            if event.get('submission_id') == submission_id:
+                if count == len(match.blitz['points']):
+                    return None  # The final result already carries this board.
+                then = replace(match, events=match.events[:count], tiles=match.tiles[:count], winner=None)
+                return cls.snapshot(then, False, ranks=ranks)
+        return None
 
     @classmethod
     def snapshot(cls, match, playing, *, ranks=None):

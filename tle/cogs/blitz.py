@@ -284,7 +284,10 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
                 # Even the largest SQLite row ID fits Discord's 25-char limit.
                 nonce = f'feed-{row_id}'
                 if progress:
-                    message_id = await deliver_progress(channel, text, nonce, progress, mentions)
+                    table = None
+                    if solve and duel_users(match):
+                        table = Board.for_solve(match, progress[0], ranks=board_ranks(self, match))
+                    message_id = await deliver_progress(channel, text, nonce, progress, mentions, table=table)
                 elif duel_users(match) and match.state == 'finished' and text == final_line(match):
                     table = Board.snapshot(match, False, ranks=board_ranks(self, match))
                     await deliver(channel.send, table=table, content=text, nonce=nonce)
