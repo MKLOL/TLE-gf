@@ -6,7 +6,7 @@ from pathlib import Path
 from tle.util import file_permissions
 
 from .competition_store import CompetitionStore
-from .feed import opening_line
+from .feed import CANCELLED, duel_users, opening_line
 from .model import BlitzError, Match
 from .progress import ProgressStore
 
@@ -79,6 +79,11 @@ class BlitzStore(CompetitionStore, ProgressStore):
 
     def save(self, match, *, publish=True, feed=()):
         """Feed lines commit with the match, so a conflict or crash never posts twice or loses one."""
+        # Setup failures and exhausted problem pools can bypass the scoring poll.
+        if (publish and match.state == 'cancelled' and not match.feed_result
+                and match.feed_on and duel_users(match)):
+            feed = (*feed, CANCELLED)
+            match.feed_result = True
         if (self.track_reveals and publish and match.state == 'active'
                 and len(match.tiles) > len(match.events)):
             previous = self.connection.execute(

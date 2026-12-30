@@ -208,15 +208,61 @@ async def test_successful_edit_followed_by_timeout_keeps_eligible_solve(monkeypa
 async def test_restart_only_delivers_unpublished_results(monkeypatch, tmp_path):
     bot, cog, channel, people = await prepare(monkeypatch, tmp_path)
     async with bot:
-        game, board, _ = await duel(bot, cog, channel, people, monkeypatch)
+        game, board, thread = await duel(bot, cog, channel, people, monkeypatch)
         cog.competitions.resign(game, 3)
         edit = AsyncMock(wraps=board.edit)
         monkeypatch.setattr(board, 'edit', edit)
         await cog.restore_boards()
         edit.assert_awaited_once()
         assert not cog.store.pending_boards()
+        await cog.publish_feed()
         await cog.restore_boards()
+        await cog.publish_feed()
         edit.assert_awaited_once()
+        result, = thread.messages
+        assert 'wins by resignation' in result.content and result.content.endswith(f'<@3> <@{OTHER}>')
+        assert result.allowed_mentions.to_dict() == {'users': [3, OTHER], 'parse': []}
+
+
+async def test_draw_pings_both_on_retry_with_final_board(monkeypatch, tmp_path):
+    bot, cog, channel, people = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        game, _, thread = await duel(bot, cog, channel, people, monkeypatch)
+        monkeypatch.setattr('time.time', lambda: game.ends_at + 5)
+        cog.api.history.return_value = []
+        await cog.service.tick()
+        await cog.competition_runtime.settle_pending()
+        thread.send = AsyncMock(side_effect=[TimeoutError(), None])
+        await cog.publish_feed()
+        cog._publish_retry_at.clear()
+        await cog.publish_feed()
+        await cog.publish_feed()
+        first, retry = thread.send.await_args_list
+        assert first.kwargs['nonce'] == retry.kwargs['nonce']
+        for call in (first, retry):
+            assert '**Draw**' in call.kwargs['content']
+            assert call.kwargs['content'].endswith(f'<@3> <@{OTHER}>')
+            assert call.kwargs['file'].filename == 'standings.png'
+            assert call.kwargs['allowed_mentions'].to_dict() == {'users': [3, OTHER], 'parse': []}
+
+
+async def test_exhausted_problem_pool_notifies_duelists_once(monkeypatch, tmp_path):
+    bot, cog, channel, people = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        game, _, thread = await duel(bot, cog, channel, people, monkeypatch)
+        game.reserve.clear()
+        game.blitz['pause'] = 0
+        cog.store.save(game, publish=False)
+        cog.api.history.return_value = [submit(game, 'Alice', 1020, 1)]
+        monkeypatch.setattr('time.time', lambda: 1030)
+        await cog.service.tick()
+        await cog.competition_runtime.settle_pending()
+        cog.store.save(cog.store.get(game.id))
+        await cog.publish_feed()
+        solve, cancelled = thread.messages
+        assert '**AC**' in solve.content and '<@' not in solve.content
+        assert 'cancelled' in cancelled.content and cancelled.content.endswith(f'<@3> <@{OTHER}>')
+        assert cancelled.allowed_mentions.to_dict() == {'users': [3, OTHER], 'parse': []}
 
 
 @pytest.mark.parametrize('pause, observed', [(0, 1025), (60, 1100)])

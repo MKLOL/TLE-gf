@@ -17,7 +17,7 @@ from tle.blitz.competition_runtime import CompetitionRuntime
 from tle.blitz.competition_views import CompetitionControls
 from tle.blitz.competitions import Competitions
 from tle.blitz.display import final_line
-from tle.blitz.feed import OPENING_PREFIX, duel_users, opening_line
+from tle.blitz.feed import CANCELLED, OPENING_PREFIX, duel_users, opening_line, player_tags
 from tle.blitz.model import LIVE_STATES, BlitzError
 from tle.blitz.progress import deliver_progress
 from tle.blitz.rank_colors import board_ranks
@@ -276,22 +276,26 @@ class Blitz(BlitzDebugMixin, StandaloneMixin, commands.Cog, command_attrs={'igno
                 if opening and (text != opening_line(match) or timing.paused(match) or time.time() >= match.ends_at):
                     self.store.ack_feed(row_id)  # A delayed retry must not ping for an old problem.
                     continue
+                users = duel_users(match)
+                final = users and match.state == 'finished' and text == final_line(match)
+                cancelled = users and match.state == 'cancelled' and text == CANCELLED
                 mentions = discord.AllowedMentions.none()
-                if solve or opening:
+                if solve or opening or final or cancelled:
                     # Only the actual duel roster can be pinged, even on a retried post.
-                    mentions.users = [discord.Object(id=uid) for uid in duel_users(match)]
+                    mentions.users = [discord.Object(id=uid) for uid in users]
                 # AUTOINCREMENT is unique across matches and stable on retry.
                 # Even the largest SQLite row ID fits Discord's 25-char limit.
                 nonce = f'feed-{row_id}'
                 if progress:
                     table = None
-                    if solve and duel_users(match):
+                    if solve and users:
                         table = Board.for_solve(match, progress[0], ranks=board_ranks(self, match))
                     message_id = await deliver_progress(channel, text, nonce, progress, mentions, table=table)
-                elif duel_users(match) and match.state == 'finished' and text == final_line(match):
-                    table = Board.snapshot(match, False, ranks=board_ranks(self, match))
-                    await deliver(channel.send, table=table, content=text, nonce=nonce)
-                elif text.startswith(rulings.PREFIX) and duel_users(match) and match.state == 'active':
+                elif final or cancelled:
+                    table = Board.snapshot(match, False, ranks=board_ranks(self, match)) if final else None
+                    await deliver(channel.send, table=table, content=f'{text}   {player_tags(users)}',
+                                  nonce=nonce, allowed_mentions=mentions)
+                elif text.startswith(rulings.PREFIX) and users and match.state == 'active':
                     table = Board.snapshot(match, False, ranks=board_ranks(self, match))
                     await deliver(channel.send, table=table, content=text, nonce=nonce)
                 else:

@@ -4,6 +4,7 @@ import discord
 from .rules import LETTERS
 
 OPENING_PREFIX = '**[Problem '
+CANCELLED = '**Match cancelled** · Ratings unchanged'
 
 TESTED = ('WRONG_ANSWER', 'TIME_LIMIT_EXCEEDED', 'MEMORY_LIMIT_EXCEEDED',
           'RUNTIME_ERROR', 'IDLENESS_LIMIT_EXCEEDED')
@@ -35,6 +36,10 @@ def duel_users(match):
     return ids if len(ids) == 2 and all(ids) else []
 
 
+def player_tags(users):
+    return ' '.join(f'<@{uid}>' for uid in users)
+
+
 def opening_line(match):
     users = duel_users(match)
     if (not users or not match.feed_on or match.state != 'active'
@@ -42,5 +47,4 @@ def opening_line(match):
         return None
     letter = LETTERS[len(match.events)]
     problem = match.tiles[-1].problem
-    tags = ' '.join(f'<@{uid}>' for uid in users)
-    return f'{OPENING_PREFIX}{letter}](<{problem.url}>)** is open.  {tags}'
+    return f'{OPENING_PREFIX}{letter}](<{problem.url}>)** is open.  {player_tags(users)}'

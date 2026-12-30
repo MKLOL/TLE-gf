@@ -150,7 +150,12 @@ async def test_duel_to_settlement_and_stats(monkeypatch, tmp_path):
         game = cog.store.get(game.id)
         assert game.winner == 'blue' and game.state == 'finished'
         solves = [line for *_, line in cog.store.pending_feed() if '**AC**' in line]
-        assert len(solves) == 7 and all(line.endswith(f'<@3> <@{OTHER}>') for line in solves)
+        assert len(solves) == 7 and all(line.endswith(f'<@3> <@{OTHER}>') for line in solves[:-1])
+        assert '<@' not in solves[-1]
+        await cog.publish_feed()
+        final = run.bot.channels[game.channel_id].messages[-1]
+        assert 'wins' in final.content and final.content.endswith(f'<@3> <@{OTHER}>')
+        assert final.allowed_mentions.to_dict() == {'users': [3, OTHER], 'parse': []}
         assert cog.store.rating(1, 3, 'blitz')['rating'] == 1530
         assert cog.store.rating(1, 3, 'solo')['games'] == 0
         assert cog.store.rating(1, OTHER, 'blitz')['rating'] == 1470

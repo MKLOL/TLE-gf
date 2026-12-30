@@ -135,8 +135,11 @@ async def test_delayed_solves_show_each_score_and_only_one_final_board(monkeypat
         await cog.publish_feed()
         await cog.publish_feed()
         a, wrong, b, c, result = channel.messages
-        assert all('**AC**' in msg.content and '<@3> <@4>' in msg.content for msg in (a, b, c))
-        assert '**WA**' in wrong.content and result.content == display.final_line(cog.store.get(match.id))
+        assert all('**AC**' in msg.content and '<@3> <@4>' in msg.content for msg in (a, b))
+        assert '**AC**' in c.content and '<@' not in c.content
+        assert '**WA**' in wrong.content
+        assert result.content == display.final_line(cog.store.get(match.id)) + '   <@3> <@4>'
+        assert channel.send.await_args.kwargs['allowed_mentions'].to_dict() == {'parse': [], 'users': [3, 4]}
         assert ['file' in call.kwargs for call in channel.send.await_args_list] == [True, False, True, False, True]
         assert [[(p.name, p.points) for p in board.players] for board in boards] == [
             [('Alice', 2), ('Bob', 0)], [('Bob', 3), ('Alice', 2)], [('Bob', 7), ('Alice', 2)]]
@@ -144,6 +147,32 @@ async def test_delayed_solves_show_each_score_and_only_one_final_board(monkeypat
         assert boards[1].mark(boards[1].players[1], 1) == '-1'
         assert not cog.store.pending_feed()
         assert not cog.store.connection.execute('SELECT * FROM blitz_live_verdicts').fetchall()
+
+
+async def test_pending_final_ac_pings_only_on_result_even_with_text_fallback(monkeypatch, tmp_path):
+    bot, cog, _, _ = await prepare(monkeypatch, tmp_path)
+    async with bot:
+        channel = thread(monkeypatch, bot)
+        match = game(ratings=[800])
+        match.context['kind'] = 'challenge'
+        cog.store.create(match)
+        attempt = submit(match, 'Alice', 1003, 1, 'TESTING')
+        await poll(monkeypatch, cog, 1010, [attempt])
+        attempt['verdict'] = 'OK'
+
+        def unavailable(board):
+            raise OSError('Renderer unavailable')
+
+        monkeypatch.setattr(standings, 'render', unavailable)
+        await poll(monkeypatch, cog, 1016, [attempt])
+        await cog.publish_feed()
+        progress, result = channel.messages
+        edit = progress.edit.await_args.kwargs
+        assert '**AC**' in edit['content'] and '<@' not in edit['content']
+        assert edit['allowed_mentions'].to_dict() == {'parse': []}
+        assert 'Alice wins' in result.content and 'Name      =' in result.content
+        assert result.content.count('<@3> <@4>') == 1
+        assert channel.send.await_args.kwargs['allowed_mentions'].to_dict() == {'parse': [], 'users': [3, 4]}
 
 
 async def test_deleted_progress_and_failed_render_keep_one_solve_with_text_board(monkeypatch, tmp_path):

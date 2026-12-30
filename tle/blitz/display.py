@@ -7,7 +7,7 @@ import discord
 from tle.blitz.feed import clock, verdict_text
 
 from . import tables, timing
-from .feed import clean, duel_users
+from .feed import clean, duel_users, player_tags
 from .judge import current, scores, waiting
 from .progress import Attempt
 from .rank_colors import board_ranks
@@ -286,6 +286,7 @@ def score_feed(match, verdicts=()):
         verdict = f'**{code}** · {detail}' if code else detail
         text = attempt_line(match, index, side, submission['creationTimeSeconds'], verdict)
         lines.append(Attempt(sid, '-# ' + text))
+    users = duel_users(match)
     for index in range(match.feed_events, len(match.events)):
         event = match.events[index]
         if event.get('action') in ('award', 'void'):
@@ -295,8 +296,10 @@ def score_feed(match, verdicts=()):
         else:
             line = attempt_line(match, index, event['team'], event['time'], f'**AC** · {point_label(event["points"])}')
             notification = ''
-            if users := duel_users(match):
-                tags = '   ' + ' '.join(f'<@{uid}>' for uid in users)
+            # If this AC ends the duel, the final board carries the one ping.
+            closing = match.state in ('finished', 'cancelled') and index == len(match.events) - 1
+            if users and not closing:
+                tags = '   ' + player_tags(users)
                 line += tags
                 notification = f'**{event["square"]} solved** · {scoreline(match)}' + tags
             lines.append(Attempt(event['submission_id'], line, notification))
