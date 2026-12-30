@@ -7,7 +7,7 @@ import aiohttp
 from tle.util import codeforces_common
 from tle.util.codeforces_api import GYM_ID_THRESHOLD
 
-from .model import BlitzError, Problem
+from .model import HANDLE_PATTERN, BlitzError, Problem
 
 # Contests whose problems are not normal rated rounds, by name. The same list
 # TLE's ;gitgud uses, so April Fools, Kotlin, marathon, and similar rounds never
@@ -82,6 +82,7 @@ class CodeforcesClient:
         self._lock = asyncio.Lock()
         self._inflight = asyncio.Semaphore(3)
         self._pool_lock = asyncio.Lock()
+        self._verified_aliases = {}
         self._next_request = 0.0
         self.pace = pace
         self._problems = None
@@ -140,6 +141,37 @@ class CodeforcesClient:
             self._problems, self._cache_time = pool, time.monotonic()
             return list(pool)
 
+    async def _live_authors(self, handle, since, rows):
+        """Magic may leave a former handle on solo submissions in user.status."""
+        for i, row in enumerate(rows):
+            author = row['author']
+            members = author['members']
+            if author.get('ghost') or len(members) != 1:
+                continue
+            name = members[0]['handle']
+            if name.casefold() == handle.casefold():
+                continue
+            # Only verify against the account whose own history supplied the row.
+            # Never accept an unrelated author based on that fact alone.
+            key = (since, handle.casefold(), name.casefold())
+            now = time.monotonic()
+            if self._verified_aliases.get(key, 0) <= now:
+                if not all(HANDLE_PATTERN.fullmatch(h) for h in (handle, name)):
+                    raise BlitzError('Could not verify a submission author. Retrying shortly.')
+                users = await self.query('user.info', handles=f'{handle};{name}')
+                if (not isinstance(users, list) or len(users) != 2
+                        or not all(isinstance(u, dict) and isinstance(u.get('handle'), str)
+                                   and u['handle'].strip() for u in users)
+                        or users[0]['handle'].casefold() != users[1]['handle'].casefold()
+                        or users[0].get('registrationTimeSeconds') != users[1].get('registrationTimeSeconds')):
+                    raise BlitzError('Could not verify a submission author. Retrying shortly.')
+                if len(self._verified_aliases) >= 256:
+                    self._verified_aliases.clear()
+                self._verified_aliases[key] = now + 3600
+            member = dict(members[0], handle=handle)
+            rows[i] = dict(row, author=dict(author, members=[member]))
+        return rows
+
     async def history(self, handle, since=None):
         """Page until the complete relevant time window has been read.
 
@@ -163,5 +195,6 @@ class CodeforcesClient:
                     collected[sub['id']] = sub
             if (len(page) < count or
                     (since is not None and page[-1].get('creationTimeSeconds', 0) < since)):
-                return list(collected.values())
+                rows = list(collected.values())
+                return rows if since is None else await self._live_authors(handle, since, rows)
             offset += count
