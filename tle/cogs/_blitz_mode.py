@@ -8,7 +8,7 @@ from discord import app_commands
 from discord.ext import commands
 from discord.ext.commands.view import StringView
 
-from tle.blitz import display, duels, judge, rules, rulings, tables
+from tle.blitz import clock_controls, display, duels, judge, rules, rulings, tables
 from tle.blitz.accounts import is_moderator
 from tle.blitz.board import BlitzBoard, skip_problem
 from tle.blitz.competition_views import (
@@ -31,6 +31,7 @@ DUEL_CONTROLS = {
     'skip_break': ('', 'Open the next problem early'),
     'pause': ('', 'Pause the duel immediately'),
     'resume': ('', 'Resume a paused duel'),
+    **clock_controls.CONTROLS,
     'reroll': ('', 'Replace the open problem and refund its time'),
     **rulings.CONTROLS,
 }
@@ -182,18 +183,26 @@ class StandaloneMixin:
 
     @blitz.command(name='mod', ignore_extra=False, description='Manage a live Blitz duel in its thread. Moderators only.')
     @app_commands.choices(action=[app_commands.Choice(name=name, value=name) for name in DUEL_CONTROLS])
-    @app_commands.describe(problem='Current or earlier problem letter', player='Award to a handle, blue or red')
-    async def blitz_mod(self, ctx, action: str = 'help', problem: str = '', player: str = ''):
+    @app_commands.describe(problem='Current or earlier problem letter', player='Award to a handle, blue or red',
+                           time='Time to add, or elapsed time to rewind to (5m, 30s, or 12:30)')
+    async def blitz_mod(self, ctx, action: str = 'help', problem: str = '', player: str = '', time: str = ''):
         if not is_moderator(ctx.author):
             raise BlitzError('Only an Admin or Moderator can use these controls in the duel thread.')
         action = action.casefold()
-        if action not in rulings.CONTROLS and (problem or player):
+        if action in ('add_time', 'rewind'):
+            # Prefix commands take the time immediately after the action.
+            # Slash commands have a dedicated time field.
+            value = time if ctx.interaction else problem
+            if player or (problem if ctx.interaction else time) or not value:
+                raise BlitzError(f'Use `;blitz duel {action} {DUEL_CONTROLS[action][0]}` or the slash time field.')
+            return await moderate(self, ctx, action, value=value)
+        if time or (action not in rulings.CONTROLS and (problem or player)):
             raise commands.TooManyArguments('This action takes no problem or player.')
         if action == 'help':
             lines = [f'`;blitz duel {name}{(" " + args) if args else ""}` {detail}'
                      for name, (args, detail) in DUEL_CONTROLS.items()]
             card = discord.Embed(title='Blitz moderation', description='\n'.join(lines), color=rules.ACCENT)
-            card.set_footer(text='Use in a live duel thread. Ruling on the current problem ends it immediately.')
+            card.set_footer(text='Live duel threads only. Time accepts 5m, 30s or MM:SS. Award and void close the problem.')
             return await self.private_reply(ctx, embed=card)
         await moderate(self, ctx, action, problem, player)
 
@@ -390,7 +399,7 @@ class StandaloneMixin:
             'The break starts then.\n'
             'The average CF rating sets the division. Unrated accounts count as 800.\n\n'
             '**Skip** asks your opponent to replace the problem at the same rating and points. '
-            'The clock pauses after both players agree.'))
+            'The clock pauses after both players agree. A replacement refunds time spent on that problem.'))
         embed.attach(tables.divisions())
         embed.set_footer(text='Practice, +unrated, +div and +custom duels leave Elo unchanged.')
         await self.private_reply(ctx, embed=embed)

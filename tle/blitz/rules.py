@@ -78,6 +78,11 @@ def summary(o):
     n = len(config['ratings'])
     pause = config['pause']
     duration = f'{o["duration_minutes"]} min'
+    extra = sum(edit['seconds'] for edit in o.get('context', {}).get('clock_edits', ())
+                if edit['action'] == 'add_time')
+    if extra:
+        minutes, seconds = divmod(o['duration_minutes'] * 60 + extra, 60)
+        duration = f'{minutes} min' + (f' {seconds}s' if seconds else '')
     if n > 1:
         duration += f' with {pause}s breaks' if pause else ' with no breaks'
     return f'{n} problem{"s" if n != 1 else ""} in {duration} ({point_label(sum(config["points"]))})'

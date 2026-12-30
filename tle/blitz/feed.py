@@ -24,7 +24,7 @@ def verdict_text(submission):
 def clock(match, at):
     """Game time of a moment, like `07:42`, counted from the start."""
     from tle.blitz import timing
-    elapsed = timing.elapsed(match, match.starts_at, at)
+    elapsed = timing.game_elapsed(match, at)
     return f'`{elapsed // 60:02d}:{elapsed % 60:02d}`'
 
 

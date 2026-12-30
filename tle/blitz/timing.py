@@ -96,15 +96,29 @@ def elapsed(match, start, end):
     return max(0, int(end - start - downtime))
 
 
+def game_elapsed(match, at):
+    """Read the duel clock without changing submission eligibility or solve times."""
+    # Recompute each rewind against confirmed playing time. A late AC or skip
+    # can refund part of the same interval. A rewind must never add it twice.
+    refunded = 0
+    for edit in match.context.get('clock_edits', ()):
+        if edit['action'] == 'rewind' and edit['stamp'] <= at:
+            before = elapsed(match, match.starts_at, edit['stamp'])
+            refunded = max(refunded, before - edit['seconds'])
+    return max(0, elapsed(match, match.starts_at, at) - refunded)
+
+
 def credit_wait(match, start, end):
     """Exclude a completed wait from game time, counting overlapping holds just once."""
     if end <= start:
         return
     pauses = match.context.setdefault('pauses', [])
-    match.ends_at += elapsed(match, start, end)
+    at = end
+    before = game_elapsed(match, at)
     # A solve can be confirmed after a pause or reroll. Coalesce the tail
     # so later clocks and stats subtract each second only once.
     while pauses and pauses[-1][1] >= start:
         a, b = pauses.pop()
         start, end = min(start, a), max(end, b)
     pauses.append([start, end])
+    match.ends_at += before - game_elapsed(match, at)

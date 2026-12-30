@@ -33,7 +33,7 @@ def history_line(match, user_id):
     message = match.message_id or (match.channel_id if parent else None)
     if message:
         label = f'[{label}](https://discord.com/channels/{match.guild_id}/{parent or match.channel_id}/{message})'
-    elapsed = timing.elapsed(match, match.starts_at, match.finished_at)
+    elapsed = timing.game_elapsed(match, match.finished_at)
     duration = pretty_time_format(elapsed, shorten=True, always_seconds=True)
     change = result.get('changes', {}).get(str(user_id))
     delta = f' · {change["delta"]:+d} Elo' if change else ''
