@@ -9,7 +9,7 @@ from discord.ext import commands
 from tle import constants
 from tle.blitz import display, duels, engine, judge, rules
 from tle.blitz.competitions import Competitions
-from tle.blitz.model import BlitzError
+from tle.blitz.model import BlitzError, new_match
 from tle.blitz.service import Service
 from tle.blitz.store import BlitzStore
 from tle.util import codeforces_common
@@ -124,11 +124,13 @@ async def test_share_fresh_tle_problem_cache_and_filter_nonstandard_rounds(monke
     monkeypatch.setattr(codeforces_common, 'cache2', cache)
     cache.contest_cache.contests = [
         Contest(1, 'Codeforces Round 1', 10, 7200, 'CF', 'FINISHED', None),
-        Contest(2, 'April Fools', 20, 7200, 'CF', 'FINISHED', None)]
+        Contest(2, 'April Fools', 20, 7200, 'CF', 'FINISHED', None),
+        Contest(3, 'Codeforces Round 3', 1767225600, 7200, 'CF', 'FINISHED', None)]
     cache.problem_cache.problems = [
         Problem(1, None, 'A', 'Normal', 'PROGRAMMING', None, 900, []),
         Problem(1, None, 'B', 'Special', 'PROGRAMMING', None, 1200, ['*special']),
-        Problem(2, None, 'A', 'Gag', 'PROGRAMMING', None, 1100, [])]
+        Problem(2, None, 'A', 'Gag', 'PROGRAMMING', None, 1100, []),
+        Problem(3, None, 'A', 'Too recent', 'PROGRAMMING', None, 900, [])]
     cache.problem_cache.problems_last_cache = time.time()
     client = CodeforcesClient()
     try:
@@ -137,6 +139,28 @@ async def test_share_fresh_tle_problem_cache_and_filter_nonstandard_rounds(monke
         assert client.session is None
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+async def test_blitz_api_and_reroll_refill_stop_at_end_of_2025(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from tle.blitz import reroll
+    from tle.blitz.codeforces import CodeforcesClient
+
+    monkeypatch.setattr(codeforces_common, 'cache2', None)
+    client = CodeforcesClient()
+    times = {2400: 1767225599, 2000: 1767225600, 1: None, 2: 'unknown', 3: 0}
+    contests = [dict(id=i, name='Round', phase='FINISHED', startTimeSeconds=t) for i, t in times.items()]
+    problems = [dict(contestId=i, index='A', name=str(i), type='PROGRAMMING', rating=2200) for i in times]
+    client.query = AsyncMock(side_effect=[{'problems': problems}, contests])
+    assert [p.key for p in await client.problems()] == ['2400/A']
+    client.history = AsyncMock(return_value=[])
+    match = new_match(1, 2, 3, **rules.options([2200]))
+    engine.prepare(match, pool(), [], 1000)
+    match.reserve.clear()
+    await reroll.refill(client, match)
+    assert [p.key for p in match.reserve] == ['2400/A']
 
 
 def test_match_recovery_cannot_reuse_another_guilds_board(tmp_path, server):

@@ -1,6 +1,7 @@
 """Anonymous, paced Codeforces reads. No passwords or judge account writes."""
 import asyncio
 import time
+from datetime import datetime, timezone
 
 import aiohttp
 
@@ -8,6 +9,9 @@ from tle.util import codeforces_common
 from tle.util.codeforces_api import GYM_ID_THRESHOLD
 
 from .model import HANDLE_PATTERN, BlitzError, Problem
+
+# Use the contest start, not its ID or a player's submission date.
+CONTEST_CUTOFF = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
 
 # Contests whose problems are not normal rated rounds, by name. The same list
 # TLE's ;gitgud uses, so April Fools, Kotlin, marathon, and similar rounds never
@@ -17,13 +21,16 @@ NONSTANDARD_CONTEST_WORDS = ('wild', 'fools', 'unrated', 'surprise', 'unknown', 
 
 
 def standard_contest(contest):
+    start = contest.get('startTimeSeconds')
+    if type(start) is not int or not 0 < start < CONTEST_CUTOFF:
+        return False
     name = contest.get('name', '').lower()
     return contest.get('phase') == 'FINISHED' and not any(word in name for word in NONSTANDARD_CONTEST_WORDS)
 
 
 def rated_pool(problems, contests):
     """Apply the same rating and contest filters to both sources."""
-    started = {c['id']: c.get('startTimeSeconds') or 0 for c in contests if standard_contest(c)}
+    started = {c['id']: c['startTimeSeconds'] for c in contests if standard_contest(c)}
     pool = [Problem.from_api(p) for p in problems
             if p.get('contestId') in started and p.get('rating')
             and p.get('type') == 'PROGRAMMING'
