@@ -1,4 +1,4 @@
-"""Resolve a mutually approved skip without advancing the Blitz lineup."""
+"""Replace a duel or solo practice problem without advancing the Blitz lineup."""
 import asyncio
 import random
 import time
@@ -69,8 +69,8 @@ async def finish_reroll(service, match):
         # Collect failed attempts against their original problem before swapping.
         lines.extend(display.score_feed(match, verdicts))
         if judge.current(match) is not tile or tile.problem.key != key:
-            lines.append(f'**{letter}** closed before the skip. The result stands.')
-        elif 'pending_at' in match.context:
+            lines.append(f'**{letter}** closed before the reroll. The result stands.')
+        elif match.context.get('queued_attempts'):
             lines.append(f'**{letter}** has a pending submission. Keep playing until it’s judged.')
         elif problem := spare(match, submissions):
             match.reserve.remove(problem)

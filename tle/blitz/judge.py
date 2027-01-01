@@ -83,6 +83,8 @@ def current(match):
 
 
 def skip(match, user_id, index, now):
+    if timing.paused(match):
+        raise BlitzError('Wait for the replacement before skipping.')
     if timing.delivering(match):
         raise BlitzError('Wait for the next board to appear.')
     if match.context.get('kind') != 'practice' or match.host_id != user_id:

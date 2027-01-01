@@ -140,7 +140,7 @@ async def test_void_current_closes_vote_and_zero_break_preflights(monkeypatch, t
         m, board, thread = await duel(bot, cog, channel, people, monkeypatch)
         m.blitz['pause'] = 0
         cog.store.save(m)
-        await buttons(board.view)['Skip'].callback(click())
+        await buttons(board.view)['Reroll'].callback(click())
         here = command_channel(thread.id)
         staff(monkeypatch)
         seen = next(p for p in m.reserve if p.rating == m.blitz['ratings'][1])

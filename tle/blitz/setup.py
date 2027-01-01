@@ -226,7 +226,8 @@ class BlitzSetup(discord.ui.LayoutView):
         self.row(SetupButton(self, 'custom', 'Edit settings'), SetupButton(self, 'reset', 'Reset'))
         if draft.kind == 'practice':
             breaks = config['pause'] and len(config['ratings']) > 1
-            self.text('-# Unrated. Skips are final.' + (' Breaks count toward your time limit.' if breaks else ''))
+            self.text('-# Unrated. Reroll replaces a problem. Skip moves on for zero points.' +
+                      (' Breaks count toward your time limit.' if breaks else ''))
         else:
             self.row(PlayerSelect(self, 'opponent', 'Select an opponent or leave open'))
         self.row(SetupButton(self, 'publish', draft.publish_label, discord.ButtonStyle.success),

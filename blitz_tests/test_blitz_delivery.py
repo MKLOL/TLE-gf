@@ -134,7 +134,7 @@ async def test_retry_after_reroll_does_not_leak_problem_in_feed(monkeypatch, tmp
     async with bot:
         cog.store.track_reveals = True
         m, board, thread = await duel(bot, cog, channel, people, monkeypatch)
-        await buttons(board.view)['Skip'].callback(click())
+        await buttons(board.view)['Reroll'].callback(click())
         monkeypatch.setattr('time.time', lambda: 1030)
         await thread.messages[-1].view.agree.callback(reply(thread))
         with monkeypatch.context() as patch:

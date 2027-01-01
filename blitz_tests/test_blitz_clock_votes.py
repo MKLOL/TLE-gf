@@ -30,7 +30,7 @@ async def test_only_opponent_can_approve_clock_and_late_resume(monkeypatch, tmp_
         for wrong in (reply(thread, 3), reply(thread, THIRD), click(OTHER)):
             with pytest.raises(BlitzError, match='other player'):
                 await vote.agree.callback(wrong)
-        for button in (pause, buttons(board.view)['Skip']):
+        for button in (pause, buttons(board.view)['Reroll']):
             with pytest.raises(BlitzError, match='already'):
                 await button.callback(click(manager=False))
         assert len(thread.messages) == 1 and cog.store.get(m.id) == m

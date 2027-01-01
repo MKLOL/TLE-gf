@@ -99,8 +99,9 @@ def rules(match=None):
         if len(match.blitz['ratings']) > 1:
             timing = (f'The next problem opens {pause}s after the bot confirms a solve. Breaks count toward the time limit. '
                       if pause else 'The next problem opens immediately after a solve. ')
-        embed.add_field(name='Solve or skip', inline=False,
-            value=timing + 'Skips are final. They refund time spent on the problem, score zero and discard pending submissions.')
+        embed.add_field(name='Reroll or skip', inline=False, value=(
+            timing + 'Reroll replaces the problem at the same rating and points. '
+            'Skip moves on for zero points and discards pending submissions. Both refund time spent on the problem.'))
         return embed
     embed = tables.TableEmbed(title='Blitz rules', color=ACCENT,
         description='Race on the same problem. Submit on Codeforces with your linked handle.')
@@ -124,7 +125,7 @@ def rules(match=None):
         if duel_users(match):
             embed.add_field(name='Pause and resume', inline=False, value=(
                 'Both players must agree. Moderators can act immediately and only staff can lift a moderator pause.'))
-            embed.add_field(name='Skip', inline=False, value=(
+            embed.add_field(name='Reroll', inline=False, value=(
                 'Both players must agree in the thread. The clock pauses while the bot finds a new problem '
                 'of the same rating. A replacement restores the time left when that problem opened.'))
         if not match.demo and match.context.get('board_channel') and match.feed_on:

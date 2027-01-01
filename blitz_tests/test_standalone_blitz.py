@@ -86,7 +86,7 @@ async def test_short_help_and_command_surface(monkeypatch, tmp_path):
         assert (await slash(bot, channel, 'help'))['embed'].description == help_card.description
         assert 'link' not in help_card.description and '**Ratings & stats**' in help_card.description
         for name in ('duel', 'practice', 'rating', 'stats', 'leaderboard', 'accept', 'decline',
-                     'withdraw', 'board', 'skip', 'resign', 'rules'):
+                     'withdraw', 'board', 'reroll', 'skip', 'resign', 'rules'):
             assert f';blitz {name}' in help_card.description
         for name in ('stats', 'rating'):
             assert 'Blitz Elo 1500' in (await slash(bot, channel, name))['embed'].title

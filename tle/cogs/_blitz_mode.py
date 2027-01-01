@@ -17,7 +17,7 @@ from tle.blitz.competition_views import (
     confirm_saved,
     resign_embed,
 )
-from tle.blitz.duel_controls import moderate
+from tle.blitz.duel_controls import moderate, request_reroll
 from tle.blitz.history import send_history
 from tle.blitz.model import BlitzError
 from tle.blitz.review import DuelReview
@@ -312,8 +312,15 @@ class StandaloneMixin:
         view = BlitzBoard(self, match, snapshot=True)
         view.snapshot_message = await deliver(ctx.send, view, ephemeral=ctx.interaction is not None)
 
-    @blitz.command(name='skip', description='Ask to replace the current duel problem or skip a solo problem.')
+    @blitz.command(name='reroll', description='Replace the problem at the same rating. Duels require both players.')
+    async def reroll(self, ctx):
+        await self.change_problem(ctx, skip=False)
+
+    @blitz.command(name='skip', description='Skip a solo problem for zero points. In a duel, request a reroll.')
     async def skip(self, ctx):
+        await self.change_problem(ctx, skip=True)
+
+    async def change_problem(self, ctx, *, skip):
         match = self.game_here(ctx)
         # A history fetch can hold the match lock for the entire setup.
         # Never queue a command against a first problem nobody has seen yet.
@@ -322,18 +329,17 @@ class StandaloneMixin:
                 raise BlitzError(f'Problem A isn’t open yet. {match.last_error}')
             if match.context.get('duel_countdown') == 'sent' and match.scheduled_at > time.time():
                 raise BlitzError(f'Problem A opens <t:{int(match.scheduled_at)}:R>.')
-            raise BlitzError('Still preparing the match. Wait for problem A to open before skipping.')
+            raise BlitzError('Still preparing the match. Wait for problem A to open.')
         await ctx.defer(ephemeral=True)
-        if match.context.get('kind') == 'challenge':
-            from tle.blitz.duel_controls import request_skip
+        if skip and match.context.get('kind') == 'practice':
+            await skip_problem(self, match, ctx.author.id, len(match.events))
+            note = 'Problem skipped.'
+        else:
+            # Keep the old duel command working for players using ;blitz skip.
             tile = judge.current(match)
-            await request_skip(self, match, ctx.author.id, tile.problem.key if tile else None)
-            if ctx.interaction:
-                await ctx.send(f'Skip requested in <#{match.channel_id}>.', ephemeral=True)
-            return
-        await skip_problem(self, match, ctx.author.id, len(match.events))
+            note = await request_reroll(self, match, ctx.author.id, tile.problem.key if tile else None)
         if ctx.interaction:
-            await ctx.send('Problem skipped.', ephemeral=True)
+            await ctx.send(note, ephemeral=True)
 
     @blitz.command(name='resign', aliases=['giveup'], description='Confirm a loss or end solo practice.')
     async def resign(self, ctx):
@@ -398,8 +404,10 @@ class StandaloneMixin:
             'When the bot confirms an AC, the clock resets to the time left at submission. '
             'The break starts then.\n'
             'The average CF rating sets the division. Unrated accounts count as 800.\n\n'
-            '**Skip** asks your opponent to replace the problem at the same rating and points. '
-            'The clock pauses after both players agree. A replacement refunds time spent on that problem.'))
+            'Problems come from contests through 2025.\n'
+            '**Reroll** replaces the problem at the same rating and points and refunds its time. '
+            'In a duel both players must agree.\n'
+            '**Skip** in solo practice moves on for zero points.'))
         embed.attach(tables.divisions())
         embed.set_footer(text='Practice, +unrated, +div and +custom duels leave Elo unchanged.')
         await self.private_reply(ctx, embed=embed)

@@ -116,17 +116,16 @@ def help_card(*, staff=False):
         '**Play**\n'
         '`;blitz duel @player` Rated or `+unrated`\n'
         '`;blitz duel @player +div[1–4]` Unrated\n'
-        '`;blitz duel @player +custom` Edit (unrated)\n'
+        '`;blitz duel @player +custom` Unrated\n'
         '`;blitz practice [div1–div4] [+custom]` Solo\n\n'
         '**Ratings & stats**\n'
-        '`;blitz rating` Plot\n'
-        '`;blitz stats` By problem\n'
+        '`;blitz rating`  `;blitz stats`\n'
         '`;blitz history [@player]`\n'
         '`;blitz leaderboard [page]`\n\n'
-        '**Invitations**\n'
+        '**Invites**\n'
         '`;blitz accept` `;blitz decline` `;blitz withdraw`\n\n'
         '**In a match**\n'
-        '`;blitz board` `;blitz skip` `;blitz resign` `;blitz rules`'))
+        '`;blitz board` `;blitz reroll` `;blitz skip` (solo) `;blitz resign` `;blitz rules`'))
     if staff:
         card.add_field(name='Moderators', value='`;blitz mod help` Duel thread controls')
     card.set_footer(text='The default division uses both players’ average CF rating.')
@@ -139,7 +138,7 @@ async def rich_help(ctx, command):
             '`;blitz practice`  Use your current Codeforces rating\n'
             '`;blitz practice div1`  Choose Div. 1 through Div. 4 (`+div1` also works)\n'
             '`;blitz practice div2 +custom`  Edit duration, breaks, ratings and points'))
-        card.set_footer(text='Defaults to 40 minutes with no breaks. Skips are final. Practice is unrated.')
+        card.set_footer(text='40 minutes with no breaks by default. Reroll replaces a problem. Skip moves on for zero points.')
     else:
         card = help_card(staff=is_moderator(ctx.author))
     await command.cog.private_reply(ctx, embed=card)

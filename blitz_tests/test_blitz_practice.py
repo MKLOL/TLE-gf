@@ -146,7 +146,9 @@ async def test_restart_from_old_practice_after_fix(monkeypatch, tmp_path):
         board = BlitzBoard(cog, m)
         assert 'Div. 4' in text(board)
         assert 'End practice' in str(board.to_components())
-        assert len([c for c in board.walk_children() if isinstance(c, discord.ui.Button)]) == 5
+        row, = [c for c in board.walk_children() if isinstance(c, discord.ui.ActionRow)]
+        assert [c.label for c in row.children] == ['Reroll', 'Skip A', 'Solves', 'Rules', 'End practice']
+        assert sum(bool(c.url) for c in board.walk_children() if isinstance(c, discord.ui.Button)) == 1
         assert cog.store.get(m.id).handles == ['Alice']
         with pytest.raises(BlitzError):
             await board.act(click(OTHER), 'resign')

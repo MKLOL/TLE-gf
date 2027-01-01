@@ -122,10 +122,23 @@ async def toggle_pause(cog, saved, interaction, action):
         await interaction.followup.send(f'{action.title()} {status} in <#{match.channel_id}>.', ephemeral=True)
 
 
-async def request_skip(cog, saved, uid, key):
+async def request_reroll(cog, saved, uid, key):
     async with cog.service.lock(saved.guild_id, saved.channel_id):
         match = cog.store.get(saved.id)
-        await request_vote(cog, match, uid, 'skip', key)
+        if not match or match.guild_id != saved.guild_id:
+            raise BlitzError('This match is no longer available.')
+        if match.context.get('kind') != 'practice':
+            await request_vote(cog, match, uid, 'reroll', key)
+            return f'Reroll requested in <#{match.channel_id}>.'
+        if match.host_id != uid:
+            raise BlitzError('Only the person practicing can reroll this problem.')
+        tile = judge.current(match)
+        if not tile or tile.problem.key != key:
+            raise BlitzError('That problem is no longer open. Check the current board.')
+        begin_reroll(match)
+        cog.store.save(match)
+    await cog.publish_pending(match)
+    return f'Finding a new **{rules.LETTERS[len(match.events)]}**…'
 
 
 async def request_vote(cog, match, uid, action, key=None):
@@ -135,7 +148,7 @@ async def request_vote(cog, match, uid, action, key=None):
         raise BlitzError(f'Only the two players can request a {action}.')
     if prior := cog.duel_votes.get(match.id):
         if prior.open_for(match):
-            if prior.opponent == uid and prior.action == action and action != 'skip':
+            if prior.opponent == uid and prior.action == action and action != 'reroll':
                 await prior.resolve(match, True)
                 return True
             raise BlitzError(f'There’s already a {prior.action} request in <#{match.channel_id}>.')
@@ -143,7 +156,7 @@ async def request_vote(cog, match, uid, action, key=None):
     opponent = next(user for user in users if user != uid)
     vote = DuelVote(cog, match, opponent, action, key)
     if not vote.open_for(match):
-        if action == 'skip':
+        if action == 'reroll':
             if match.state in ('cancelled', 'finished'):
                 raise BlitzError('This duel was cancelled.' if match.state == 'cancelled' else 'This duel has ended.')
             if not display.playing(match) or match.next_at is not None:
@@ -166,7 +179,7 @@ class DuelVote(discord.ui.View):
         self.guild, self.thread = match.guild_id, match.channel_id
         self.opponent, self.action, self.key = opponent, action, key
         self.position = len(match.events), len(match.tiles)
-        self.letter = rules.LETTERS[len(match.events)] if action == 'skip' and judge.current(match) else None
+        self.letter = rules.LETTERS[len(match.events)] if action == 'reroll' and judge.current(match) else None
         self.deadline = time.time() + 60
         # A paused duel can outlive its original deadline.
         if action != 'resume' and match.ends_at is not None:
@@ -174,8 +187,8 @@ class DuelVote(discord.ui.View):
         self.message = None
 
     def prompt(self, uid):
-        if self.action == 'skip':
-            request = f'skip **{self.letter}**. Agree to replace it?'
+        if self.action == 'reroll':
+            request = f'reroll **{self.letter}**. Do you agree?'
             detail = 'Same rating and points. Time spent on this problem is refunded.'
         else:
             request = f'**{self.action}** the duel. Do you agree?'
@@ -191,7 +204,7 @@ class DuelVote(discord.ui.View):
             return timing.paused(match) and bool(match.context.get('player_pause'))
         if not display.playing(match) or self.position != (len(match.events), len(match.tiles)):
             return False
-        if self.action == 'skip':
+        if self.action == 'reroll':
             tile = judge.current(match)
             return bool(tile and tile.problem.key == self.key)
         return True
@@ -235,12 +248,12 @@ class DuelVote(discord.ui.View):
     async def resolve(self, match, accepted):
         if not accepted:
             note = f'{self.action.title()} declined.'
-            if self.action == 'skip':
+            if self.action == 'reroll':
                 note += f' Keep playing **{self.letter}**.'
             return await self.close(note)
-        if self.action == 'skip':
+        if self.action == 'reroll':
             begin_reroll(match)
-            note = f'Skip agreed. Finding a new **{self.letter}**…'
+            note = f'Reroll agreed. Finding a new **{self.letter}**…'
         else:
             note = change_clock(match, self.action, staff=False)
         self.cog.store.save(match)

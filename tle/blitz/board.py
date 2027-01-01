@@ -10,13 +10,17 @@ from .model import BlitzError
 from .standings import deliver
 
 
-async def skip_problem(cog, saved, uid, index):
+async def skip_problem(cog, saved, uid, index, *, key=None):
     if saved.context.get('kind') != 'practice' or saved.host_id != uid:
         raise BlitzError('Only the player can skip a problem in solo practice.')
     async with cog.service.lock(saved.guild_id, saved.channel_id):
         match = cog.store.get(saved.id)
         if not match or match.guild_id != saved.guild_id:
             raise BlitzError('This practice board is no longer available.')
+        tile = judge.current(saved)
+        current = judge.current(match)
+        if not tile or not current or (key or tile.problem.key) != current.problem.key:
+            raise BlitzError('That problem is no longer open. Check the current board.')
         judge.skip(match, uid, index, time.time())
         cog.store.save(match, feed=display.score_feed(match))
     # The normal settlement job handles the final skip after a restart as well.
@@ -68,13 +72,13 @@ class BlitzBoard(discord.ui.LayoutView):
             tools.insert(0, discord.ui.Button(label=f'Open {p.contest_id}{p.index}', url=p.url))
         if practice and display.playing(match):
             if tile:
-                tools.insert(0, self.button(f'pass-{len(match.events)}', f'Skip {rules.LETTERS[len(match.events)]}'))
+                index = len(match.events)
+                tools.insert(0, self.button(f'pass-{index}-{tile.problem.key}', f'Skip {rules.LETTERS[index]}'))
             tools.append(self.button('resign', 'End practice'))
+        if tile and (practice or duel):
+            tools.insert(0, self.button(f'reroll-{tile.problem.key}', 'Reroll'))
         if duel:
-            # The problem link and Skip disappear during a break. Resign stays
-            # available until the clock stops, even when no tile is open.
-            if tile:
-                tools.insert(0, self.button(f'reroll-{tile.problem.key}', 'Skip'))
+            # Resign stays available during a break, even with no open tile.
             if display.playing(match):
                 tools.append(self.button('resign', 'Resign', discord.ButtonStyle.danger))
                 tools.append(self.button('pause', 'Pause'))
@@ -116,13 +120,14 @@ class BlitzBoard(discord.ui.LayoutView):
             from .duel_controls import toggle_pause
             return await toggle_pause(self.cog, match, interaction, action)
         if action.startswith('reroll-'):
-            from .duel_controls import request_skip
+            from .duel_controls import request_reroll
             await interaction.response.defer(ephemeral=True, thinking=True)
-            await request_skip(self.cog, match, interaction.user.id, action.partition('-')[2])
-            return await interaction.followup.send(f'Skip requested in <#{match.channel_id}>.', ephemeral=True)
+            note = await request_reroll(self.cog, match, interaction.user.id, action.partition('-')[2])
+            return await interaction.followup.send(note, ephemeral=True)
         if action.startswith('pass-'):
             await interaction.response.defer()
-            return await skip_problem(self.cog, match, interaction.user.id, int(action.partition('-')[2]))
+            index, _, key = action[len('pass-'):].partition('-')
+            return await skip_problem(self.cog, match, interaction.user.id, int(index), key=key)
         if action in ('rules', 'details'):
             card = display.rules(match) if action == 'rules' else display.details(match)
             extra = {}

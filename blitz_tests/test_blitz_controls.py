@@ -114,7 +114,7 @@ async def test_board_actions_and_opponent_only_consent(monkeypatch, tmp_path):
         m, board, thread = await duel(bot, cog, channel, people, monkeypatch)
         controls = buttons(board.view)
         row, = [i for i in board.view.walk_children() if isinstance(i, discord.ui.ActionRow)]
-        assert [i.label for i in row.children] == ['Skip', 'Solves', 'Rules', 'Resign', 'Pause']
+        assert [i.label for i in row.children] == ['Reroll', 'Solves', 'Rules', 'Resign', 'Pause']
         assert controls['Resign'].style == discord.ButtonStyle.danger
         assert board.view.is_persistent()
         assert 'Resign' not in buttons(BlitzBoard(cog, m, snapshot=True))
@@ -122,19 +122,20 @@ async def test_board_actions_and_opponent_only_consent(monkeypatch, tmp_path):
         await controls['Resign'].callback(req)
         data = req.response.send_message.call_args.kwargs
         assert data['ephemeral'] and 'Resign' in data['embed'].title and cog.store.get(m.id).state == 'active'
-        for label in ('Skip', 'Resign'):
+        for label in ('Reroll', 'Resign'):
             with pytest.raises(BlitzError, match='player'):
                 await controls[label].callback(click(THIRD))
         assert not thread.messages
-        await controls['Skip'].callback(click())
+        await controls['Reroll'].callback(click())
         vote_message, = thread.messages
         vote = vote_message.view
+        assert 'reroll **A**' in vote_message.content
         assert f'<@{OTHER}>' in vote_message.content and '<@3>' in vote_message.content
         assert vote_message.allowed_mentions.to_dict() == {'users': [OTHER], 'parse': []}
         assert list(buttons(vote)) == ['Agree', 'Decline']
         assert not timing.paused(cog.store.get(m.id))
         with pytest.raises(BlitzError, match='already'):
-            await controls['Skip'].callback(click(OTHER))
+            await controls['Reroll'].callback(click(OTHER))
         for actor in (reply(thread, 3), reply(thread, THIRD), click(OTHER)):
             with pytest.raises(BlitzError, match='other player'):
                 await vote.agree.callback(actor)
@@ -154,12 +155,12 @@ async def test_approved_reroll_resumes_same_slot_and_ignores_old_submissions(mon
     bot, cog, channel, people = await prepare(monkeypatch, tmp_path)
     async with bot:
         m, board, thread = await duel(bot, cog, channel, people, monkeypatch)
-        stale = buttons(board.view)['Skip']
+        stale = buttons(board.view)['Reroll']
         await stale.callback(click())
         vote = thread.messages[-1].view
         monkeypatch.setattr('time.time', lambda: 1050)
         await vote.agree.callback(reply(thread))
-        assert thread.messages[-1].content == 'Skip agreed. Finding a new **A**…'
+        assert thread.messages[-1].content == 'Reroll agreed. Finding a new **A**…'
         assert 'Finding a new problem A' in text(board.view) and 'Clock paused' in text(board.view)
         assert set(buttons(board.view)) == {'Rules', 'Solves'}
         assert not cog.duel_votes
@@ -195,7 +196,7 @@ async def test_approved_reroll_resumes_same_slot_and_ignores_old_submissions(mon
         assert len(scored.events) == 1 and scored.events[0]['team'] == 'red'
         assert scored.events[0]['solve_seconds'] == 3 and scored.events[0]['points'] == 2
         assert clock(scored, 1062) == '`00:03`'
-        assert 'Skip' not in buttons(board.view) and 'Resign' in buttons(board.view)
+        assert 'Reroll' not in buttons(board.view) and 'Resign' in buttons(board.view)
 
 
 async def test_skip_explains_a_pause_break_or_finished_duel(monkeypatch, tmp_path):
@@ -256,7 +257,7 @@ async def test_approved_skip_never_discards_solves_or_strands_the_clock(monkeypa
             m.reserve = [next(p for p in m.reserve if p.rating == level)]
             cog.store.save(m)
             cog.api.problems.return_value = [m.tiles[0].problem] + m.reserve
-        await buttons(board.view)['Skip'].callback(click())
+        await buttons(board.view)['Reroll'].callback(click())
         monkeypatch.setattr('time.time', lambda: 1030)
         await thread.messages[-1].view.agree.callback(reply(thread))
         row = submit(m, 'Bob', 1029, 1, 'TESTING' if case == 'pending' else 'OK')
@@ -287,7 +288,7 @@ async def test_vote_closes_when_problem_solved(monkeypatch, tmp_path):
     bot, cog, channel, people = await prepare(monkeypatch, tmp_path)
     async with bot:
         m, board, thread = await duel(bot, cog, channel, people, monkeypatch)
-        await buttons(board.view)['Skip'].callback(click())
+        await buttons(board.view)['Reroll'].callback(click())
         vote = thread.messages[-1].view
         cog.api.history.return_value = [submit(m, 'Alice', 1018, 1)]
         monkeypatch.setattr('time.time', lambda: 1024)

@@ -94,7 +94,7 @@ class BlitzStore(CompetitionStore, ProgressStore):
                 # The new tile and the retryable board edit commit together.
                 match.context['unpublished_problem'] = match.tiles[-1].problem.key
                 # Append after the AC, including zero-length breaks. Replacing a
-                # tile in place already has its own skip announcement.
+                # tile in place already has its own reroll announcement.
                 if previous and previous[1] < len(match.tiles) and (line := opening_line(match)):
                     feed = (*feed, line)
         with self.connection:
