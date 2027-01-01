@@ -1,4 +1,4 @@
-"""Finished Blitz duels, using the same controls and profile links as duel history."""
+"""Finished Blitz duels and solo practice, linked to the original boards."""
 from urllib.parse import quote
 
 import discord
@@ -17,7 +17,7 @@ def profile(match, side):
     return f'[{clean(handle)}]({PROFILE_BASE_URL}{quote(handle, safe="")})'
 
 
-def history_line(match, user_id):
+def duel_summary(match, user_id):
     # Keep the requested player on the left, even after a loss or a handle change.
     side = 'blue' if match.teams['blue'].players[0].user_id == user_id else 'red'
     opponent = 'red' if side == 'blue' else 'blue'
@@ -28,17 +28,31 @@ def history_line(match, user_id):
     score = f'{totals[side]}–{totals[opponent]}'
     result = match.context.get('result', {})
     mode = 'Rated' if result.get('rated', match.context.get('rated')) else 'Unrated'
-    label = f'{mode} · {division_label(match.context.get("lineup") or "Custom")}'
-    parent = match.context.get('board_channel')
-    message = match.message_id or (match.channel_id if parent else None)
-    if message:
-        label = f'[{label}](https://discord.com/channels/{match.guild_id}/{parent or match.channel_id}/{message})'
-    elapsed = timing.game_elapsed(match, match.finished_at)
-    duration = pretty_time_format(elapsed, shorten=True, always_seconds=True)
     change = result.get('changes', {}).get(str(user_id))
     delta = f' · {change["delta"]:+d} Elo' if change else ''
-    return (f'**{outcome}** · {profile(match, side)} **{score}** {profile(match, opponent)}{delta}\n'
-            f'{label} · {duration} · <t:{int(match.finished_at)}:R>')
+    return f'**{outcome}** · {profile(match, side)} **{score}** {profile(match, opponent)}{delta}', mode
+
+
+def history_line(match, user_id):
+    label = division_label(match.context.get('lineup') or 'Custom')
+    if match.context['kind'] == 'practice':
+        points = match.blitz['points']
+        score = judge.scores(match)['blue']
+        solved = sum(e['team'] == 'blue' for e in match.events)
+        summary = (f'**Solo practice** · {profile(match, "blue")} **{score}/{sum(points)} pts**'
+                   f' · {solved}/{len(points)} solved')
+    else:
+        summary, mode = duel_summary(match, user_id)
+        label = f'{mode} · {label}'
+    elapsed = timing.game_elapsed(match, match.finished_at)
+    duration = pretty_time_format(elapsed, shorten=True, always_seconds=True)
+    details = f'{label} · {duration} · <t:{int(match.finished_at)}:R>'
+    parent = match.context.get('board_channel')
+    # A thread's ID is also the starter message ID in its parent channel.
+    message = match.message_id or (match.channel_id if parent else None)
+    if message:
+        details += f' · [View board](https://discord.com/channels/{match.guild_id}/{parent or match.channel_id}/{message})'
+    return f'{summary}\n{details}'
 
 
 class HistoryPages:
@@ -64,7 +78,7 @@ async def send_history(ctx, store, member):
     pages = HistoryPages(store, ctx.guild.id, member)
     kwargs = dict(ephemeral=ctx.interaction is not None, allowed_mentions=discord.AllowedMentions.none())
     if not pages:
-        embed = discord_common.cf_color_embed(description='No completed Blitz duels yet.')
+        embed = discord_common.cf_color_embed(description='No completed Blitz duels or practice sessions yet.')
         return await ctx.send(pages.title, embed=embed, **kwargs)
     content, embed = pages[0]
     if len(pages) == 1:

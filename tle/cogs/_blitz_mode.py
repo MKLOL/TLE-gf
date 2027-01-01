@@ -356,7 +356,7 @@ class StandaloneMixin:
     async def stats(self, ctx, member: Optional[discord.Member] = None):
         await self.private_reply(ctx, embed=duels.stats_card(self.store, ctx.guild.id, member or ctx.author))
 
-    @blitz_command(blitz, name='history', usage='[@player]', description='See completed Blitz duels and scores.')
+    @blitz_command(blitz, name='history', usage='[@player]', description='View rated, unrated and solo Blitz boards.')
     async def blitz_history(self, ctx, member: Optional[discord.Member] = None):
         await send_history(ctx, self.store, member or ctx.author)
 

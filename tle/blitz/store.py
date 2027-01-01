@@ -190,15 +190,16 @@ class BlitzStore(CompetitionStore, ProgressStore):
         rows = self.connection.execute("""
             SELECT id FROM blitz_matches
             WHERE guild_id=? AND state='finished'
-              AND json_extract(payload,'$.context.kind')='challenge'
+              AND json_extract(payload,'$.context.kind') IN ('challenge','practice')
               AND json_extract(payload,'$.mode')='blitz'
               AND COALESCE(json_extract(payload,'$.demo'),0)=0
               AND json_extract(payload,'$.starts_at') IS NOT NULL
               AND json_extract(payload,'$.finished_at') IS NOT NULL
-              AND ? IN (json_extract(payload,'$.teams.blue.players[0].user_id'),
-                        json_extract(payload,'$.teams.red.players[0].user_id'))
+              AND (? = json_extract(payload,'$.teams.blue.players[0].user_id')
+                   OR (json_extract(payload,'$.context.kind')='challenge'
+                       AND ? = json_extract(payload,'$.teams.red.players[0].user_id')))
             ORDER BY json_extract(payload,'$.finished_at') DESC, rowid DESC
-        """, (guild_id, user_id))
+        """, (guild_id, user_id, user_id))
         return [mid for mid, in rows]
 
     def recent(self, limit=100):
