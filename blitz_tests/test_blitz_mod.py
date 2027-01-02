@@ -22,7 +22,7 @@ def command_channel(thread_id, parent_id=2):
     return channel
 
 
-@pytest.mark.parametrize('action', ['pause', 'resume', 'skip_break', 'reroll'])
+@pytest.mark.parametrize('action', ['pause', 'resume', 'skip_break', 'reroll', 'cancel'])
 async def test_thread_and_role_checks_for_every_route(monkeypatch, tmp_path, action):
     bot, cog, channel, people = await prepare(monkeypatch, tmp_path)
     async with bot:
@@ -54,7 +54,7 @@ async def test_only_staff_see_controls_and_practice_has_no_duel_commands(monkeyp
         assert ';blitz mod help' in channel.sent[-1][1]['embed'].fields[0].value
         await harness.invoke(bot, channel, ';blitz mod help')
         card = channel.sent[-1][1]['embed']
-        for action in ('skip_break', 'pause', 'resume', 'reroll'):
+        for action in ('skip_break', 'pause', 'resume', 'reroll', 'cancel'):
             assert f';blitz duel {action}' in card.description
         await harness.invoke(bot, channel, ';blitz practice')
         await cog.competition_runtime.tick()

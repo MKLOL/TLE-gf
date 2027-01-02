@@ -1,11 +1,12 @@
 """Persistent invitation buttons and explicit resignation confirmation."""
 import logging
+import time
 
 import discord
 
 from . import display, rules
 from .accounts import is_moderator
-from .model import BlitzError
+from .model import LIVE_STATES, BlitzError
 
 logger = logging.getLogger(__name__)
 
@@ -153,3 +154,69 @@ def resign_embed(rated=True, label='Blitz', *, solo=False):
         description='This records a loss for your side and a win for the opponent. '
                     + (f'{label} ratings will change. ' if rated else 'This is unrated, so ratings stay unchanged. ')
                     + 'This cannot be undone.')
+
+
+class CancelDuel(discord.ui.View):
+    """A confirmation belongs to one moderator and one saved duel."""
+    def __init__(self, cog, match, actor):
+        super().__init__(timeout=60)
+        self.cog, self.actor = cog, actor
+        self.guild, self.thread, self.match_id = match.guild_id, match.channel_id, match.id
+        self.message = None
+
+    def check(self, interaction):
+        if (interaction.guild_id, interaction.channel_id, interaction.user.id) != (
+                self.guild, self.thread, self.actor) or not is_moderator(interaction.user):
+            raise BlitzError('Only the moderator who requested cancellation can confirm here.')
+        if self.is_finished():
+            raise BlitzError('This confirmation has closed.')
+
+    async def on_timeout(self):
+        if self.message:
+            try:
+                await self.message.edit(content='Cancellation expired.', view=None)
+            except discord.HTTPException:
+                pass
+
+    @discord.ui.button(label='Keep playing')
+    async def keep(self, interaction, button):
+        self.check(interaction)
+        self.stop()
+        await interaction.response.edit_message(content='Cancellation dismissed.', view=None)
+
+    @discord.ui.button(label='Cancel duel', style=discord.ButtonStyle.danger)
+    async def confirm(self, interaction, button):
+        self.check(interaction)
+        await interaction.response.defer()
+        cog = self.cog
+        async with cog.service.lock(self.guild, self.thread):
+            self.check(interaction)
+            match = cog.store.latest(self.guild, self.thread)
+            if (not display.duel_users(match) or match.id != self.match_id
+                    or match.state not in LIVE_STATES or cog.store.result_receipt(match.id)):
+                raise BlitzError('This duel has already ended.')
+            match.state, match.finish_reason, match.finished_at = 'cancelled', 'moderator', time.time()
+            match.winner = match.next_at = match.last_error = None
+            match.reserve.clear()
+            if match.context.get('unpublished_problem') and len(match.tiles) > len(match.events):
+                match.tiles.pop()
+            for key in ('unpublished_problem', 'duel_countdown', 'queued_attempts', 'pending_at',
+                        'paused_at', 'player_pause', 'reroll'):
+                match.context.pop(key, None)
+            match.context['cancelled_by'] = self.actor
+            cog.store.save(match)
+            self.stop()
+        # The normal settlement loop retries a saved cancellation after a crash.
+        async with cog.competitions.lock(self.guild):
+            try:
+                cog.competitions.settle(cog.store.get(self.match_id))
+            except Exception:
+                logger.warning('Blitz cancellation %s saved, settlement pending', self.match_id, exc_info=True)
+        try:
+            await interaction.edit_original_response(content='Duel cancelled. Ratings unchanged.', view=None)
+        except discord.HTTPException:
+            logger.warning('Could not update cancellation prompt for %s', self.match_id)
+        await cog.publish_pending(match)
+
+    async def on_error(self, interaction, error, item):
+        await CompetitionControls.on_error(self, interaction, error, item)

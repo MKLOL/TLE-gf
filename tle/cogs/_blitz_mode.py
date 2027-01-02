@@ -31,6 +31,7 @@ DUEL_CONTROLS = {
     'skip_break': ('', 'Open the next problem early'),
     'pause': ('', 'Pause the duel immediately'),
     'resume': ('', 'Resume a paused duel'),
+    'cancel': ('', 'End the duel without a winner or Elo changes'),
     **clock_controls.CONTROLS,
     'reroll': ('', 'Replace the open problem and refund its time'),
     **rulings.CONTROLS,

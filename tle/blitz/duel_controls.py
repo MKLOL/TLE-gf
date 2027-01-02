@@ -5,7 +5,7 @@ import time
 import discord
 
 from tle.blitz.accounts import is_moderator
-from tle.blitz.model import BlitzError
+from tle.blitz.model import LIVE_STATES, BlitzError
 
 from . import clock_controls, display, judge, rules, rulings, timing
 
@@ -71,7 +71,12 @@ async def moderate(cog, ctx, action, problem='', player='', *, value=''):
         match = cog.store.latest(guild, channel.id)
         if not display.duel_users(match) or match.context.get('board_channel') != parent_id:
             raise BlitzError('Run this command in the active Blitz duel thread.')
-        if action in clock_controls.CONTROLS:
+        if action == 'cancel':
+            from .competition_views import CancelDuel
+            if match.state not in LIVE_STATES:
+                raise BlitzError('This duel has already ended.')
+            prompt = CancelDuel(cog, match, ctx.author.id)
+        elif action in clock_controls.CONTROLS:
             if action != 'clock':
                 check_clock(match)
             note = clock_controls.control(match, action, value, ctx.author.id, time.time())
@@ -86,6 +91,10 @@ async def moderate(cog, ctx, action, problem='', player='', *, value=''):
         else:
             note = apply_control(match, action)
             cog.store.save(match, feed=[note])
+    if action == 'cancel':
+        prompt.message = await ctx.send('Permanently cancel this Blitz duel? No winner or Elo change.',
+                                        view=prompt, ephemeral=ctx.interaction is not None)
+        return
     if action == 'clock':
         return await ctx.send(note, ephemeral=ctx.interaction is not None)
     if match.state == 'finished':
